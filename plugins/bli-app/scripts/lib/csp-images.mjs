@@ -1,0 +1,1 @@
+export function externalImageBlocked(A,e){const t=/^img-src(?:-elem)? blocked (\S+)$/.exec(String(A));if(!t)return false;let r;try{r=new URL(t[1])}catch{return false}return(r.protocol==="http:"||r.protocol==="https:")&&r.host!==e}export const STAND_IN_PNG=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==","base64");

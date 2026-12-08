@@ -1,0 +1,4755 @@
+{
+ "coreConcepts": [
+  {
+   "title": "Glossary",
+   "body": "<ul><li><strong>Resource</strong> - an abstraction inside the BLGW architecture that represents a physical or logical entity, such as a button on a keypad.</li><li><strong>SRT</strong> - Standard Resource Type.</li><li><strong>BLGW</strong> - BeoLink Gateway.</li><li><strong>MLGW</strong> - Masterlink Gateway MkII.</li><li><strong>MLGW Protocol</strong> - control protocol to interact with MLGW.</li><li><strong>GPIO</strong> - General Purpose Input / Output, a signal with 2 logical levels (high/low, on/off, true/false, etc.).</li><li><strong>HIP</strong> - Home Integration Protocol.</li><li><strong>Driver</strong> - software inside BLGW or MLGW that supports a particular 3rd party system, including connection and interaction with that system, and transforming that interaction into the gateway's internal representation.</li></ul>"
+  },
+  {
+   "title": "Standard resource types",
+   "body": "<p><strong>Motivation and background.</strong> The specific functionality and features supported by 3rd party systems is very varied. For example, something as simple as a button may be considered differently on different systems: it may support a simple PRESS event, or a full PRESS/HOLD/RELEASE sequence, DOUBLE/MULTI TAP, or LONG PRESS, or simply a TRUE/FALSE state; it may have an associated LED indicator, queryable or even controllable; it may be considered part of a keypad, or a completely independent entity; it may just generate an event when pressed, or can also be commanded to emulate user activity. MLGW drivers considered all the peculiarities of 3rd party systems, providing maximum flexibility for defining macros - but it was not possible to provide a common representation or functionality common to all buttons, so user interfaces (such as the BeoLink App or the Web Panel) could not provide access to all resources, buttons included. An abstraction called <em>virtual button</em> was defined to call macros from user interfaces or controllers via the MLGW protocol.</p><p>BLGW introduces the concept of standard resource types so that a common functionality can be represented independently of a 3rd party system's specifics - e.g. a standard BUTTON provides PRESS, HOLD and RELEASE regardless of what the underlying hardware actually supports, so macros and UIs can work with any button in the system. This minimum functionality can be extended by drivers to accommodate extra features.</p><p>Driver implementations must try to match all their resources into the defined SRTs. A driver is allowed to define new types, or to extend the functionality of an SRT. By convention, all SRTs and their standard actions are identified by a symbol; for extensions to SRTs, or for new types, the corresponding symbols start with an underscore (the standard <code>BUTTON</code>/<code>PRESS</code> vs. the non-standard <code>_MULTI TAP</code>).</p><p>A special kind of resource is SYSTEM itself, which is addressable like other resources and can have a connection state and a TEST command.</p>"
+  },
+  {
+   "title": "Defined SRTs (as listed in the source spec)",
+   "body": "<p>The source spec's own summary table - reproduced verbatim, including its own gaps: PROJECTOR, CONTENT_PROVIDER, PLAYER_SOURCE and RENDERER are documented elsewhere in the same document but were never added to this table.</p><table><tr><th>SRT</th><th>Symbol</th></tr><tr><td>Button</td><td><code>BUTTON</code></td></tr><tr><td>Dimmer</td><td><code>DIMMER</code></td></tr><tr><td>Shade</td><td><code>SHADE</code></td></tr><tr><td>Thermostat 1 setpoint</td><td><code>THERMOSTAT_1SP</code></td></tr><tr><td>Thermostat 2 setpoints</td><td><code>THERMOSTAT_2SP</code></td></tr><tr><td>GPIO</td><td><code>GPIO</code></td></tr><tr><td>A/V renderer</td><td><code>AV renderer</code></td></tr><tr><td>Alarm</td><td><code>ALARM</code></td></tr><tr><td>Alarm zone</td><td><code>ALARM_ZONE</code></td></tr><tr><td>Alarm sensor</td><td><code>ALARM_SENSOR</code></td></tr><tr><td>System</td><td><code>SYSTEM</code></td></tr><tr><td>Camera</td><td><code>CAMERA</code></td></tr><tr><td>Door lock</td><td><code>DOOR_LOCK</code></td></tr><tr><td>Doorbell</td><td><code>DOORBELL</code></td></tr></table>"
+  },
+  {
+   "title": "State, commands and events",
+   "body": "<p>Resources can keep one or more state attributes that can be queried at any time (e.g. a light dimmer's current level). A command is an action BLGW performs on a resource (e.g. changing a TV's channel). An event is an indication that some activity occurred on a resource (e.g. a button was pressed) - in many cases, like a button press, an event and a command coincide. Command and event interactions may carry attributes.</p><p><strong>State changes in a resource generate a STATE_UPDATE event, which contains all state attributes.</strong> Mandatory functions are marked (M) in the per-SRT listings; if a driver exposes a resource as one of the standard types, it is required to implement that type's minimum set of commands, events and state information.</p><p>A driver may report only the attributes that changed. BLI merges them into the resource's state and, when at least one value actually changed, emits one STATE_UPDATE carrying every state attribute, each changed value marked with a trailing <code>!</code> (an event pattern such as <code>STATE_UPDATE?LEVEL=40!</code> matches only when LEVEL has just changed to 40). A report that changes nothing emits no event.</p><p>Boolean values are written <code>true</code>/<code>false</code>; <code>1</code>/<code>0</code> are accepted as equivalent, and BLI reports Booleans as <code>1</code>/<code>0</code>. Enum values are exactly the listed ones (plus <code>_</code>-prefixed custom values where the enum allows them).</p>"
+  },
+  {
+   "title": "Standard state attributes (not mandatory)",
+   "body": "<p>Some state attributes are standard - not mandatory, but carrying special meaning to user interfaces when present:</p><table><tr><th>Attribute</th><th>Type</th><th>Description</th><th>Notes</th></tr><tr><td><code>ONLINE</code></td><td>Boolean</td><td>Is the resource online?</td><td></td></tr><tr><td><code>BATTERY</code></td><td>Enum or number</td><td>Battery level of the resource</td><td>A number (0..100) indicates the percentage; the enum should contain at least OK, LOW and CRITICALLY_LOW</td></tr></table>"
+  },
+  {
+   "title": "Standard configuration parameters",
+   "body": "<p>Configuration parameters let a resource offer flexibility to clients (e.g. a UI) without being commands themselves - they can only be updated by the driver. Examples: which commands are actually available (a camera may or may not implement PTZ), or parameter limits (a thermostat's setpoint range).</p><p>The one standard parameter defined at this level is <code>class</code>, an enum configuration field that hints how the resource can be displayed. GPIO resources declare it; the source spec also suggested it for ALARM resources, but no driver declares it there:</p><table><tr><th>Class</th><th>Notes</th></tr><tr><td><code>door</code></td><td>0 = Closed, 1 = Opened</td></tr><tr><td><code>window</code></td><td>0 = Closed, 1 = Opened</td></tr><tr><td><code>smoke</code></td><td>0 = No smoke, 1 = Smoke detected</td></tr><tr><td><code>lock</code></td><td>0 = Locked, 1 = Unlocked</td></tr><tr><td><code>power</code></td><td>0 = No power, 1 = Power detected</td></tr><tr><td><code>movement</code></td><td>0 = No movement, 1 = Movement detected</td></tr></table>"
+  },
+  {
+   "title": "Identification of a command or event",
+   "body": "<p>A resource is uniquely identified by the combination of area, zone, type and name, represented as a path: <code>Guest house/Kitchen/AV renderer/BeoVision/</code>. An event or command is that path followed by an action, optionally followed by attributes and values.</p><p>Example command: <code>Guest house/Kitchen/BUTTON/Lights ON/PRESS</code></p><p>Example command with attributes: <code>Guest house/Kitchen/AV renderer/BeoVision/Beo4 command?Command=TV&amp;Destination selector=Video_source</code></p><p>Example state change event: <code>Guest house/Kitchen/BUTTON/Lights ON/STATE_UPDATE?STATE=1</code></p><p>Example generic event matching all state updates (see generic programming): <code>*/*/*/*/STATE_UPDATE</code></p>"
+  },
+  {
+   "title": "Resource queries (transport)",
+   "body": "<p>Some commands need parameters obtained through a resource query (e.g. LIST_APPLICATIONS for the APPLICATION capability). Queries are declared per resource type, similarly to commands and states; only their name and help text are registered, and names match exactly. All query arguments reach the driver as strings.</p><p>REST: <code>GET $IP:PORT/a/query/$AREA/$ZONE/$TYPE/$NAME/$QUERY[?$PARAMS]</code> (basic authentication). Success: HTTP 200 with the query-dependent JSON body. Failure, or no answer within 20 seconds: HTTP 422 with an empty body. A query the resource does not declare: HTTP 404.</p><p>HIP: <code>i $QID $AREA/$ZONE/$TYPE/$NAME/$QUERY[?$PARAMS]</code>. Success: <code>e OK $QID $N</code> followed by <code>$N</code> data lines <code>n $I $CHUNK</code> (the JSON, at most 32768 characters per chunk). Failure: <code>e CMD $QID ...</code>.</p><p>Lua implementation: a query is a function <code>query(queryName, resource, args, cont_fn)</code>. It either returns a table (the result, sent as JSON), or returns nothing and later calls <code>cont_fn(ok, table)</code>; raising an error fails the query. The available queries per resource type are set at configuration time, e.g. <code>queries = { LIST_APPLICATIONS = { context_help = \"HELP\" } }</code>, or with <code>spec:add_query(name, help)</code> in the resources library.</p>"
+  },
+  {
+   "title": "Input configuration",
+   "body": "<p>For each resource with the INPUT capability, a series of inputs can be created describing the current configuration:</p><table><tr><th>Field</th><th>Meaning</th></tr><tr><td><code>address</code></td><td>Internal address of the input, known and managed by the RENDERER or MATRIX; used as the SELECT_INPUT parameter</td></tr><tr><td><code>name</code></td><td>Name of the input, shown on UIs; defaults to <code>address</code></td></tr><tr><td><code>type</code></td><td><code>internal</code> or <code>external</code> source; for <code>internal</code> the RENDERER itself becomes the handler</td></tr><tr><td><code>hidden</code></td><td>Is the input hidden? Applied only when the input is first created; later reports keep the current setting</td></tr><tr><td><code>handler</code></td><td>Resource that handles this input, implementing all the capabilities this input supports - the TV itself for internal sources; a SOURCE, a MATRIX, or the RENDERER itself (for CEC commands) for external sources</td></tr><tr><td><code>volumeHandler</code></td><td>Resource that handles the volume of everything this input handles - may be the RENDERER itself, or e.g. a home theater</td></tr><tr><td><code>capabilities</code></td><td>List of capabilities of the input handler</td></tr></table><p>If the handler implements MULTIROOM, the input configuration also carries <code>multiroomId</code> (the handler's multiroom id) and <code>multiroomTypes</code> (the handler's multiroom types, as a CSV). An input may also carry <code>providerTypes</code>, an array of content provider types.</p>"
+  }
+ ],
+ "revisionHistory": [
+  {
+   "date": "2026-10-05",
+   "author": "Codex",
+   "comments": "CAMERA accepts a snapshot path, an RTSP path, or both; lowResolutionSnapshotPath is optional. Clarified that JPEG preview and fallback require an available snapshot or MJPEG path."
+  },
+  {
+   "date": "2026-09-23",
+   "author": "khimo",
+   "comments": "Aligned the spec with the firmware and production drivers, now the ground truth (see CLAUDE.md, grounding rules; citations are JSONC comments next to each change). THERMOSTAT_1SP: added SET FAN SPEED (O), as added by the firmware FanSpeed capability. Both thermostats: value-format note rewritten - Booleans true/false with 1/0 accepted, temperatures a decimal number with an optional C/F suffix, reported by BLI as a rounded integer in the configured units; THERMOSTAT_2SP VALUE no longer typed as a temperature for every command. FAN AUTO defined as true = automatic fan, false = fan always on. Level codes are now M, O and L (legacy = deprecated); the unused X level was dropped, since '_' prefixing is a naming rule, not a level. Core concepts: drivers may report only changed attributes and BLI emits the full STATE_UPDATE with changed values marked '!'; Boolean format; BATTERY percentage is 0..100; class is a GPIO configuration field (not used on ALARM); query transport corrected (HTTP 422 with an empty body on failure or after 20 s, 404 if undeclared, HIP inquiry format, query(queryName, resource, args, cont_fn)); input configuration: name defaults to address, type internal makes the RENDERER the handler, hidden applies on creation only, providerTypes. CONTENT_PROVIDER: query arguments are lowercase (providerType, filter, type, offset, count, id), BROWSE id is optional, favourite commands take PROVIDER_TYPE (O), and the CONTENT_PROVIDER capability on a RENDERER (contentProviderTypes) is described. CAMERA: PRESET takes an optional Integer PRESET argument. DOOR_LOCK: autoRelockTime range 0..86400. Imports the new KEYBOARD capability card (capability/keyboard.jsonc, part of the RENDERER-family changes)."
+  },
+  {
+   "date": "2026-09-23",
+   "author": "khimo",
+   "comments": "Event sequence applies to declared events only; RELEASE is not required when the resource does not declare it."
+  },
+  {
+   "date": "2026-09-23",
+   "author": "khimo",
+   "comments": "availableModes configuration parameter added, as on THERMOSTAT_1SP: the core defines it for both thermostat types."
+  },
+  {
+   "date": "2026-09-23",
+   "author": "khimo",
+   "comments": "SUGGESTIONS arguments (providerType, type, offset, count) and the CONTENT_DETAILS query (providerType, id), as implemented by Spotify and Mozart_internal.lua."
+  },
+  {
+   "date": "2026-09-23",
+   "author": "khimo",
+   "comments": "Legacy RENDERER card superseded by the RENDERER resource type (capability composition), as implemented by Mozart_internal.lua (the RENDERER reference driver) and the BLI core: SELECT_SOURCE and the SOURCE / ON-OFF STATE attributes removed in favour of INPUT's SELECT_INPUT (the BLI sends SELECT_INPUT?INPUT=...); SET_VOLUME is optional, VOLUME_UP/VOLUME_DOWN mandatory, per the VOLUME capability."
+  },
+  {
+   "date": "2026-09-23",
+   "author": "khimo",
+   "comments": "CONNECTION type String -> Enum, as the core declares it."
+  },
+  {
+   "date": "2026-09-23",
+   "author": "khimo",
+   "comments": "INPUT: LIST_INPUTS entry shape (inputs wrapper, type field, how the BLI reads each field) and a real example, taken from Mozart_internal.lua (the RENDERER reference driver) and the BLI input synchronization."
+  },
+  {
+   "date": "2026-09-23",
+   "author": "khimo",
+   "comments": "NAVIGATION levels revised against Mozart_internal.lua (the RENDERER reference driver, which implements all 11 keys and maps RETURN to the Back key): colour keys are optional; UP, DOWN, LEFT, RIGHT, ENTER plus at least one of RETURN/EXIT are mandatory."
+  },
+  {
+   "date": "2026-09-23",
+   "author": "khimo",
+   "comments": "PLAYER: STATE value set is exactly Play, Pause, Stop, None, and NOW_PLAYING_DETAILS keys in use, per Mozart_internal.lua (the RENDERER reference driver)."
+  },
+  {
+   "date": "2026-09-23",
+   "author": "khimo",
+   "comments": "CONTENT aligned to the drivers, mainly Mozart_internal.lua (the RENDERER reference driver): SET_CONTENT_ID and CONTENT_ID are the mandatory surface; SET_CONTENT, LIST_PROVIDER_TYPES and the PROVIDER_TYPE state become optional; PROVIDER_TYPE values revised (tidal, avContentServer added; the bare upnp alias dropped)."
+  },
+  {
+   "date": "2026-09-23",
+   "author": "khimo",
+   "comments": "PLAYQUEUE aligned to Mozart_internal.lua (the RENDERER reference driver): REPEAT and SET_REPEAT share one value set None, Current, All; value domains for PLAYQUEUE_INDEX, TYPE, INDEX; ADD_ITEM argument order; LIST_PLAYQUEUE_ITEMS OFFSET/COUNT optional, with a real example."
+  },
+  {
+   "date": "2026-09-23",
+   "author": "khimo",
+   "comments": "MULTIROOM aligned to Mozart_internal.lua (the RENDERER reference driver): multiroomId/multiroomTypes configuration fields are part of the mandatory surface; value domains for MULTIROOM_TYPE, MULTIROOM_ID, MULTIROOM_ORIGIN and the configuration fields."
+  },
+  {
+   "date": "2026-09-23",
+   "author": "khimo",
+   "comments": "APPLICATION: LIST_APPLICATIONS wrapper key and address requirement, as the BLI application synchronization reads it (Mozart_internal.lua, the RENDERER reference driver, does not implement APPLICATION)."
+  },
+  {
+   "date": "2026-09-23",
+   "author": "khimo",
+   "comments": "CUSTOM_COMMAND: LIST_CUSTOM_COMMANDS shape and a real example, from Mozart_internal.lua (the RENDERER reference driver) and the BLI custom command synchronization."
+  },
+  {
+   "date": "2026-09-23",
+   "author": "khimo",
+   "comments": "HOME_SCENE stated as a Bang & Olufsen products only capability; KEY value domain, configuration defaults and the RENDERER configuration layout taken from Mozart_internal.lua (the RENDERER reference driver) and the BLI home scene synchronization."
+  },
+  {
+   "date": "2026-09-23",
+   "author": "khimo",
+   "comments": "Added the KEYBOARD capability (SEND_TEXT), as defined by the driver library (resources_av_common.lua) and used by android_tv_v2.lua. Mozart_internal.lua, the RENDERER reference driver, does not implement it."
+  },
+  {
+   "date": "2026-09-23",
+   "author": "khimo",
+   "comments": "RENDERER composition aligned to Mozart_internal.lua (the RENDERER reference driver): HOME_SCENE (Bang & Olufsen products only) and KEYBOARD added as optional capabilities; contentProviderTypes configuration parameter and the CONTENT_PROVIDER capability on a RENDERER documented. Built-in command shapes corrected to the core (SYNCHRONIZED_SOURCE_SELECTION / SYNCHRONIZED_APPLICATION_LAUNCH with SOURCE and INPUT arguments; the SELECT/START shapes do not exist); favoriteChannels[] has no address."
+  },
+  {
+   "date": "2026-09-17",
+   "author": "khimo",
+   "comments": "Migrated the spec from Resources.org/renderer.org into Resources/index.jsonc: JSONC replaces the .org format, data renders through Resources/Resources.html (built by Resources/Makefile). Later split into one file per SRT (srt/*.jsonc) and per RENDERER capability (capability/*.jsonc), imported by index.jsonc, which now also owns the merged revision history, core concepts and a shared argumentDefinitions pool referenced from category files via \"@global\"."
+  },
+  {
+   "date": "2026-07-22",
+   "author": "Hector",
+   "comments": "LOCK_ALARM is now a state (not event); removed Intercom capability from DOORBELL"
+  },
+  {
+   "date": "2026-06-12",
+   "author": "Hector",
+   "comments": "Added DOOR_LOCK and DOORBELL SRTs (Akuvox driver)"
+  },
+  {
+   "date": "2026-02-23",
+   "author": "IK-FNA",
+   "comments": "Added FanSpeed and Humidity capabilities to thermostat SRT"
+  },
+  {
+   "date": "2025-11-03",
+   "author": "IK-ALC",
+   "comments": "Added HOME_SCENE capability"
+  },
+  {
+   "date": "2025-08-12",
+   "author": "IK-ALC",
+   "comments": "Added CONNECTION state to CONTENT_PROVIDER"
+  },
+  {
+   "date": "2025-06-16",
+   "author": "IK-ALC",
+   "comments": "Added available modes configuration for THERMOSTAT_1SP"
+  },
+  {
+   "date": "2024-10-23",
+   "author": "IK-ALC",
+   "comments": "Added RFC for PROJECTOR specification"
+  },
+  {
+   "date": "2024-08-09",
+   "author": "IK-ALC",
+   "comments": "Added EXPAND command"
+  },
+  {
+   "date": "2023-06-13",
+   "author": "IK-ALC",
+   "comments": "Updated camera RTSP access for substreams"
+  },
+  {
+   "date": "2021-10-04",
+   "author": "IK-ALC",
+   "comments": "Added MULTIROOM capability"
+  },
+  {
+   "date": "2021-04-21",
+   "author": "Sebastián",
+   "comments": "Added new DIMMER state, commands and configuration for COLOR TEMPERATURE and VIBRANCY"
+  },
+  {
+   "date": "2021-04-13",
+   "author": "IK-ALC",
+   "comments": "Added common attributes and hints"
+  },
+  {
+   "date": "2020-09-29",
+   "author": "IK-ALC",
+   "comments": "Updated PLAYQUEUE capability"
+  },
+  {
+   "date": "2020-09-18",
+   "author": "IK-SEG",
+   "comments": "Removed tab characters and realigned tables"
+  },
+  {
+   "date": "2020-08-11",
+   "author": "IK-ALC",
+   "comments": "Removed unused configuration parameters"
+  },
+  {
+   "date": "2020-07-27",
+   "author": "IK-ALC",
+   "comments": "Added DIMMER configuration parameters"
+  },
+  {
+   "date": "2020-07-17",
+   "author": "IK-ALC",
+   "comments": "Added configuration parameters"
+  },
+  {
+   "date": "2020-06-15",
+   "author": "IK-ALC",
+   "comments": "Revision, added parameter types"
+  },
+  {
+   "date": "2020-01-09",
+   "author": "IK-ALC",
+   "comments": "Added addresses and corrected publisher"
+  },
+  {
+   "date": "2019-09-24",
+   "author": "IK-ALC",
+   "comments": "Added camera access for different resolutions"
+  },
+  {
+   "date": "2019-07-24",
+   "author": "IK-ALC",
+   "comments": "Added queries"
+  },
+  {
+   "date": "2019-07-02",
+   "author": "IK-ALC",
+   "comments": "Revision"
+  },
+  {
+   "date": "2019-06-17",
+   "author": "IK-FNA / IK-ALC",
+   "comments": "Revision"
+  },
+  {
+   "date": "2019-05-20",
+   "author": "IK-FNA / IK-ALC",
+   "comments": "Revision"
+  },
+  {
+   "date": "2019-05-15",
+   "author": "IK-ALC",
+   "comments": "First draft"
+  },
+  {
+   "date": "2019-03-27",
+   "author": "IK-ALC",
+   "comments": "Added camera access comments (RTSP and snapshot)"
+  },
+  {
+   "date": "2019-02-06",
+   "author": "IK-FNA",
+   "comments": "PTZ commands reverted to match BLGW specs"
+  },
+  {
+   "date": "2019-01-28",
+   "author": "IK-ALC",
+   "comments": "Aligned specifications with code"
+  },
+  {
+   "date": "2019-01-25",
+   "author": "IK-ALC",
+   "comments": "Added configuration parameters to the resources"
+  },
+  {
+   "date": "2018-10-05",
+   "author": "IK-ALC",
+   "comments": "Added optional TEST command to the systems"
+  },
+  {
+   "date": "2018-01-18",
+   "author": "IK-ALC",
+   "comments": "Removed FAN AUTO attribute and command as mandatory from THERMOSTAT, since it is not present in any implementation."
+  },
+  {
+   "date": "2017-07-26",
+   "author": "IK-AVI",
+   "comments": "First draft of NEW AV renderer resource types."
+  },
+  {
+   "date": "2017-06-08",
+   "author": "IK-AVI",
+   "comments": "AV renderer resource type updated. Added BeoRemote One (Attributes added), BeoRemote One Source Selection (Attributes added), Channel Selection (Attributes added) command and BNR commands."
+  },
+  {
+   "date": "2017-01-09",
+   "author": "IK-SEG",
+   "comments": "Add missing types, now enums have optional and mandatory values and may allow custom values, added ONLINE state to resources with state"
+  },
+  {
+   "date": "2016-12-15",
+   "author": "IK-AVI IK-FNA",
+   "comments": "Add ALARM_PANEL, ALARM_PARTITION and ALARM_SENSOR specs"
+  },
+  {
+   "date": "2016-12-15",
+   "author": "IK-*",
+   "comments": "Simplified ALARM specification"
+  },
+  {
+   "date": "2016-08-30",
+   "author": "IK-ALC",
+   "comments": "Corrected dimmer specs"
+  },
+  {
+   "date": "2016-06-07",
+   "author": "IK-ALC",
+   "comments": "Updated camera specs"
+  },
+  {
+   "date": "2015-01-23",
+   "author": "IK-ALC",
+   "comments": "Added set color to dimmer"
+  },
+  {
+   "date": "2014-05-07",
+   "author": "IK-JUP",
+   "comments": "Compilation of driver specs"
+  }
+ ],
+ "argumentDefinitions": {
+  "ONLINE": {
+   "type": "Boolean",
+   "usedBy": [
+    {
+     "action": "STATE_UPDATE",
+     "level": "O"
+    }
+   ]
+  },
+  "MUTE": {
+   "type": "Boolean",
+   "usedBy": [
+    {
+     "action": "SET_MUTE",
+     "level": "O"
+    },
+    {
+     "action": "STATE_UPDATE",
+     "level": "O"
+    }
+   ]
+  },
+  "TEMPERATURE": {
+   "type": "Temperature",
+   "values": "Local temperature readout (decimal number, optional C/F suffix - see the thermostat notes)",
+   "usedBy": [
+    {
+     "action": "STATE_UPDATE",
+     "level": "M"
+    }
+   ]
+  },
+  "HUMIDITY": {
+   "type": "Integer",
+   "values": "0..100",
+   "usedBy": [
+    {
+     "action": "STATE_UPDATE",
+     "level": "O"
+    }
+   ]
+  },
+  "THERMOSTAT_MODE": {
+   "type": "Enum",
+   "values": "Cool, Heat, Auto, Em.Heat, Eco, Off, Unknown, and custom values (starting with _)",
+   "usedBy": [
+    {
+     "action": "STATE_UPDATE",
+     "level": "M"
+    }
+   ]
+  },
+  "FAN AUTO": {
+   "type": "Boolean",
+   "values": "true = fan in automatic mode, false = fan always on",
+   "usedBy": [
+    {
+     "action": "STATE_UPDATE",
+     "level": "O"
+    }
+   ]
+  },
+  "FAN SPEED": {
+   "type": "Enum",
+   "values": "Auto, Low, Medium, High, and custom values",
+   "usedBy": [
+    {
+     "action": "STATE_UPDATE",
+     "level": "O"
+    }
+   ]
+  },
+  "SCHEDULE": {
+   "type": "Boolean",
+   "usedBy": [
+    {
+     "action": "STATE_UPDATE",
+     "level": "O"
+    }
+   ]
+  },
+  "ECO MODE": {
+   "type": "Boolean",
+   "usedBy": [
+    {
+     "action": "STATE_UPDATE",
+     "level": "O"
+    }
+   ]
+  }
+ },
+ "srts": [
+  {
+   "id": "BUTTON",
+   "name": "Button",
+   "icon": "button",
+   "tagline": "a simple pushbutton with optional LED-style feedback, usually part of a keypad",
+   "mandatory": "Emit PRESS. If RELEASE is declared, every PRESS is followed by RELEASE, or by HOLD+RELEASE when held (only one HOLD).",
+   "optional": "HOLD/RELEASE as explicit actions, a TAP shortcut, multi-level STATE feedback (2-9), ONLINE.",
+   "argumentDefinitions": {
+    "STATE": {
+     "type": "Enum",
+     "values": "0(M), 1(M), 2-9 optional - 0=OFF, 1=ON, values above 1 are driver-dependent ON states. Values 0 and 1 are mandatory whenever STATE is reported; the attribute itself is not separately marked mandatory.",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    },
+    "ONLINE": {
+     "type": "Boolean",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    }
+   },
+   "commandsEventsQueries": [
+    {
+     "symbol": "PRESS",
+     "kind": "cmd",
+     "level": "M",
+     "description": "Button press."
+    },
+    {
+     "symbol": "PRESS",
+     "kind": "evt",
+     "level": "M",
+     "description": "Button press."
+    },
+    {
+     "symbol": "HOLD",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Button being held pressed."
+    },
+    {
+     "symbol": "HOLD",
+     "kind": "evt",
+     "level": "O",
+     "description": "Button being held pressed."
+    },
+    {
+     "symbol": "RELEASE",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Button released."
+    },
+    {
+     "symbol": "RELEASE",
+     "kind": "evt",
+     "level": "O",
+     "description": "Button released."
+    },
+    {
+     "symbol": "TAP",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Button press and immediate release."
+    },
+    {
+     "symbol": "STATE_UPDATE",
+     "kind": "evt",
+     "level": "O",
+     "description": "State update notification.",
+     "arguments": [
+      "STATE",
+      "ONLINE"
+     ]
+    }
+   ],
+   "notes": [
+    "Event sequence, for the events the resource declares: PRESS+RELEASE, or PRESS+HOLD+RELEASE for a held button (only one HOLD event should be generated). A resource that declares only PRESS emits only PRESS.",
+    "Example command: <code>Upstairs/Bedroom/BUTTON/Lights on/PRESS</code>. Example events: <code>Social/Entrance/BUTTON/Vacation/RELEASE</code>, <code>Social/Entrance/BUTTON/Vacation/STATE_UPDATE?STATE=1</code>."
+   ]
+  },
+  {
+   "id": "DIMMER",
+   "name": "Dimmer",
+   "icon": "dimmer",
+   "tagline": "dimmable light, optional color / color temperature / vibrancy",
+   "mandatory": "Support SET, a 0-100 dimming level.",
+   "optional": "HSV color, color temperature (Kelvin), vibrancy (white vs RGB mix), ONLINE.",
+   "configurationParameters": [
+    {
+     "name": "nonDimmable",
+     "description": "Only supports 0 or 100",
+     "default": "false"
+    },
+    {
+     "name": "minColorTemperature",
+     "description": "Minimum Kelvin, 0..maxColorTemperature",
+     "default": "0"
+    },
+    {
+     "name": "maxColorTemperature",
+     "description": "Maximum Kelvin, minColorTemperature..10000",
+     "default": "10000"
+    }
+   ],
+   "argumentDefinitions": {
+    "LEVEL": {
+     "type": "Integer",
+     "values": "0..100 (0=off, 100=fully on)",
+     "usedBy": [
+      {
+       "action": "SET",
+       "level": "M"
+      },
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    },
+    "COLOR": {
+     "type": "Color",
+     "values": "hsv(H,S,V): H 0..360, S/V 0..100",
+     "usedBy": [
+      {
+       "action": "SET COLOR",
+       "level": "O"
+      },
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    },
+    "COLOR TEMPERATURE": {
+     "type": "Integer",
+     "values": "minColorTemperature..maxColorTemperature (Kelvin)",
+     "usedBy": [
+      {
+       "action": "SET COLOR TEMPERATURE",
+       "level": "O"
+      },
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    },
+    "VIBRANCY": {
+     "type": "Integer",
+     "values": "0..100 - percentage of white vs RGB LED light",
+     "usedBy": [
+      {
+       "action": "SET VIBRANCY",
+       "level": "O"
+      },
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    },
+    "ONLINE": {
+     "type": "Boolean",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    }
+   },
+   "commandsEventsQueries": [
+    {
+     "symbol": "SET",
+     "kind": "cmd",
+     "level": "M",
+     "description": "Set a dimming level.",
+     "arguments": [
+      "LEVEL"
+     ]
+    },
+    {
+     "symbol": "SET COLOR",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Set the color value for the dimmer.",
+     "arguments": [
+      "COLOR"
+     ]
+    },
+    {
+     "symbol": "SET COLOR TEMPERATURE",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Set the color temperature.",
+     "arguments": [
+      "COLOR TEMPERATURE"
+     ]
+    },
+    {
+     "symbol": "SET VIBRANCY",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Set the vibrancy.",
+     "arguments": [
+      "VIBRANCY"
+     ]
+    },
+    {
+     "symbol": "STATE_UPDATE",
+     "kind": "evt",
+     "level": "O",
+     "description": "State update notification.",
+     "arguments": [
+      "LEVEL",
+      "COLOR",
+      "COLOR TEMPERATURE",
+      "VIBRANCY",
+      "ONLINE"
+     ]
+    }
+   ],
+   "notes": [
+    "Changing VIBRANCY has the most effect when the zone is currently providing white light.",
+    "Examples. Command: <code>Upstairs/Bedroom/DIMMER/Downlight/SET?LEVEL=32</code>, <code>Upstairs/Bedroom/DIMMER/Downlight/SET COLOR?COLOR=hsv(120,66,87)</code>. Event: <code>Upstairs/Bedroom/DIMMER/Downlight/STATE_UPDATE?LEVEL=32&amp;COLOR=hsv(120,66,87)</code>."
+   ]
+  },
+  {
+   "id": "SHADE",
+   "name": "Shade",
+   "icon": "shade",
+   "tagline": "motorized shade / awning, optional tilt and presets",
+   "mandatory": "Support RAISE, LOWER and STOP as commands (their matching events are not separately marked mandatory).",
+   "optional": "Tilt equivalents (RAISE/LOWER/STOP TILT), PRESET (0-30), SET level, SET TILT, ONLINE.",
+   "configurationParameters": [
+    {
+     "name": "minTilt",
+     "description": "Minimum tilt limit",
+     "default": "0"
+    },
+    {
+     "name": "maxTilt",
+     "description": "Maximum tilt limit",
+     "default": "100"
+    }
+   ],
+   "notes": [
+    "If minTilt/maxTilt are not defined, default values are assumed by all UIs.",
+    "The ranges 0..50 and 100..50 are expected to behave similarly in terms of light level, but differ on the shade angle.",
+    "Example command: <code>Upstairs/Bedroom/SHADE/*/PRESET?NUM=3</code>. Example event: <code>Upstairs/Bedroom/SHADE/Left/STATE_UPDATE?LEVEL=45</code>."
+   ],
+   "argumentDefinitions": {
+    "NUM": {
+     "type": "Integer",
+     "values": "0..30 - shade preset number",
+     "usedBy": [
+      {
+       "action": "PRESET",
+       "level": "O"
+      }
+     ]
+    },
+    "LEVEL": {
+     "type": "Integer",
+     "values": "0..100 (0=closed/lowered, 100=open/raised)",
+     "usedBy": [
+      {
+       "action": "SET",
+       "level": "O"
+      },
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    },
+    "TILT": {
+     "type": "Integer",
+     "values": "minTilt..maxTilt - a tilt of 0 or 100 means closed, 50 means fully open; respects the configured minTilt/maxTilt limits",
+     "usedBy": [
+      {
+       "action": "SET TILT",
+       "level": "O"
+      },
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    },
+    "ONLINE": {
+     "type": "Boolean",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    }
+   },
+   "commandsEventsQueries": [
+    {
+     "symbol": "RAISE",
+     "kind": "cmd",
+     "level": "M",
+     "description": "Shade starts raising."
+    },
+    {
+     "symbol": "RAISE",
+     "kind": "evt",
+     "level": "O",
+     "description": "Shade starts raising."
+    },
+    {
+     "symbol": "LOWER",
+     "kind": "cmd",
+     "level": "M",
+     "description": "Shade starts lowering."
+    },
+    {
+     "symbol": "LOWER",
+     "kind": "evt",
+     "level": "O",
+     "description": "Shade starts lowering."
+    },
+    {
+     "symbol": "STOP",
+     "kind": "cmd",
+     "level": "M",
+     "description": "Shade stops."
+    },
+    {
+     "symbol": "STOP",
+     "kind": "evt",
+     "level": "O",
+     "description": "Shade stops."
+    },
+    {
+     "symbol": "RAISE TILT",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Shade starts raising (tilt)."
+    },
+    {
+     "symbol": "RAISE TILT",
+     "kind": "evt",
+     "level": "O",
+     "description": "Shade starts raising (tilt)."
+    },
+    {
+     "symbol": "LOWER TILT",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Shade starts lowering (tilt)."
+    },
+    {
+     "symbol": "LOWER TILT",
+     "kind": "evt",
+     "level": "O",
+     "description": "Shade starts lowering (tilt)."
+    },
+    {
+     "symbol": "STOP TILT",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Shade stops (tilt)."
+    },
+    {
+     "symbol": "STOP TILT",
+     "kind": "evt",
+     "level": "O",
+     "description": "Shade stops (tilt)."
+    },
+    {
+     "symbol": "PRESET",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Set preset level.",
+     "arguments": [
+      "NUM"
+     ]
+    },
+    {
+     "symbol": "SET",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Set specific level.",
+     "arguments": [
+      "LEVEL"
+     ]
+    },
+    {
+     "symbol": "SET TILT",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Set specific tilt.",
+     "arguments": [
+      "TILT"
+     ]
+    },
+    {
+     "symbol": "STATE_UPDATE",
+     "kind": "evt",
+     "level": "O",
+     "description": "State update notification.",
+     "arguments": [
+      "LEVEL",
+      "TILT",
+      "ONLINE"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "THERMOSTAT_1SP",
+   "name": "Thermostat (1 setpoint)",
+   "icon": "thermostat",
+   "tagline": "single-setpoint thermostat",
+   "mandatory": "Support SET SETPOINT and SET MODE; STATE_UPDATE must report TEMPERATURE, SETPOINT and MODE.",
+   "optional": "FAN AUTO, FAN SPEED, SCHEDULE, ECO MODE, HUMIDITY, ONLINE.",
+   "configurationParameters": [
+    {
+     "name": "setpointMax",
+     "description": "Maximum setpoint"
+    },
+    {
+     "name": "setpointMin",
+     "description": "Minimum setpoint"
+    },
+    {
+     "name": "availableModes",
+     "description": "List of modes supported by this thermostat"
+    }
+   ],
+   "argumentDefinitions": {
+    "VALUE": {
+     "type": "Temperature or other",
+     "values": "Value to set - meaning depends on the command: temperature for SET SETPOINT, mode name for SET MODE, fan speed name (a FAN SPEED value) for SET FAN SPEED, boolean for the others",
+     "usedBy": [
+      {
+       "action": "SET SETPOINT",
+       "level": "M"
+      },
+      {
+       "action": "SET MODE",
+       "level": "M"
+      },
+      {
+       "action": "SET FAN AUTO",
+       "level": "O"
+      },
+      {
+       "action": "SET FAN SPEED",
+       "level": "O"
+      },
+      {
+       "action": "SET SCHEDULE",
+       "level": "O"
+      },
+      {
+       "action": "SET ECO MODE",
+       "level": "O"
+      }
+     ]
+    },
+    "TEMPERATURE": {
+     "type": "Temperature",
+     "values": "Local temperature readout (decimal number, optional C/F suffix - see the thermostat notes)",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "M"
+      }
+     ]
+    },
+    "SETPOINT": {
+     "type": "Temperature",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "M"
+      }
+     ]
+    },
+    "HUMIDITY": {
+     "type": "Integer",
+     "values": "0..100",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    },
+    "MODE": {
+     "type": "Enum",
+     "values": "Cool, Heat, Auto, Em.Heat, Eco, Off, Unknown, and custom values (starting with _)",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "M"
+      }
+     ]
+    },
+    "FAN AUTO": {
+     "type": "Boolean",
+     "values": "true = fan in automatic mode, false = fan always on",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    },
+    "FAN SPEED": {
+     "type": "Enum",
+     "values": "Auto, Low, Medium, High, and custom values",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    },
+    "SCHEDULE": {
+     "type": "Boolean",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    },
+    "ECO MODE": {
+     "type": "Boolean",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    },
+    "ONLINE": {
+     "type": "Boolean",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    }
+   },
+   "commandsEventsQueries": [
+    {
+     "symbol": "SET SETPOINT",
+     "kind": "cmd",
+     "level": "M",
+     "description": "Set setpoint.",
+     "arguments": [
+      "VALUE"
+     ]
+    },
+    {
+     "symbol": "SET MODE",
+     "kind": "cmd",
+     "level": "M",
+     "description": "Set operation mode.",
+     "arguments": [
+      "VALUE"
+     ]
+    },
+    {
+     "symbol": "SET FAN AUTO",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Set fan auto on/off.",
+     "arguments": [
+      "VALUE"
+     ]
+    },
+    {
+     "symbol": "SET FAN SPEED",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Set fan speed.",
+     "arguments": [
+      "VALUE"
+     ]
+    },
+    {
+     "symbol": "SET SCHEDULE",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Set schedule operation on/off.",
+     "arguments": [
+      "VALUE"
+     ]
+    },
+    {
+     "symbol": "SET ECO MODE",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Set eco mode on/off.",
+     "arguments": [
+      "VALUE"
+     ]
+    },
+    {
+     "symbol": "STATE_UPDATE",
+     "kind": "evt",
+     "level": "M",
+     "description": "State update notification.",
+     "arguments": [
+      "TEMPERATURE",
+      "SETPOINT",
+      "MODE",
+      "HUMIDITY",
+      "FAN AUTO",
+      "FAN SPEED",
+      "SCHEDULE",
+      "ECO MODE",
+      "ONLINE"
+     ]
+    }
+   ],
+   "notes": [
+    "On/off values are Boolean: <code>true</code> and <code>false</code>; <code>1</code> and <code>0</code> are accepted as equivalent, and BLI itself reports <code>1</code>/<code>0</code>. Temperatures are decimal numbers with an optional unit suffix, <code>C</code> or <code>F</code> (e.g. <code>21.5</code>, <code>21.5C</code>, <code>72F</code>); without a suffix the value is taken in the attribute's declared units. BLI reports temperature attributes rounded to an integer in the gateway's configured temperature units, with the suffix (e.g. <code>72F</code>).",
+    "Mode is one of: Off (system off), Heat (heat only), Cool (cool only), Auto (auto heat/cool), Em.Heat (emergency heat)."
+   ]
+  },
+  {
+   "id": "THERMOSTAT_2SP",
+   "name": "Thermostat (2 setpoints)",
+   "icon": "thermostat",
+   "tagline": "dual-setpoint (heat/cool) thermostat",
+   "mandatory": "Support SET HEAT SP, SET COOL SP and SET MODE; STATE_UPDATE must report TEMPERATURE, HEAT SP, COOL SP and MODE.",
+   "optional": "FAN AUTO, FAN SPEED, SCHEDULE, ECO MODE, HUMIDITY, ONLINE.",
+   "configurationParameters": [
+    {
+     "name": "heatSetpointMax",
+     "description": "Maximum heat setpoint"
+    },
+    {
+     "name": "heatSetpointMin",
+     "description": "Minimum heat setpoint"
+    },
+    {
+     "name": "coolSetpointMax",
+     "description": "Maximum cool setpoint"
+    },
+    {
+     "name": "coolSetpointMin",
+     "description": "Minimum cool setpoint"
+    },
+    {
+     "name": "availableModes",
+     "description": "List of modes supported by this thermostat"
+    }
+   ],
+   "argumentDefinitions": {
+    "VALUE": {
+     "type": "Temperature or other",
+     "values": "Value to set - meaning depends on the command: temperature for SET HEAT SP and SET COOL SP, mode name for SET MODE, fan speed name (a FAN SPEED value) for SET FAN SPEED, boolean for the others",
+     "usedBy": [
+      {
+       "action": "SET HEAT SP",
+       "level": "M"
+      },
+      {
+       "action": "SET COOL SP",
+       "level": "M"
+      },
+      {
+       "action": "SET MODE",
+       "level": "M"
+      },
+      {
+       "action": "SET FAN AUTO",
+       "level": "O"
+      },
+      {
+       "action": "SET FAN SPEED",
+       "level": "O"
+      },
+      {
+       "action": "SET SCHEDULE",
+       "level": "O"
+      },
+      {
+       "action": "SET ECO MODE",
+       "level": "O"
+      }
+     ]
+    },
+    "TEMPERATURE": {
+     "type": "Temperature",
+     "values": "Local temperature readout (decimal number, optional C/F suffix - see the thermostat notes)",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "M"
+      }
+     ]
+    },
+    "HEAT SP": {
+     "type": "Temperature",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "M"
+      }
+     ]
+    },
+    "COOL SP": {
+     "type": "Temperature",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "M"
+      }
+     ]
+    },
+    "HUMIDITY": {
+     "type": "Integer",
+     "values": "0..100",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    },
+    "MODE": {
+     "type": "Enum",
+     "values": "Cool, Heat, Auto, Em.Heat, Eco, Off, Unknown, and custom values (starting with _)",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "M"
+      }
+     ]
+    },
+    "FAN AUTO": {
+     "type": "Boolean",
+     "values": "true = fan in automatic mode, false = fan always on",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    },
+    "FAN SPEED": {
+     "type": "Enum",
+     "values": "Auto, Low, Medium, High, and custom values",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    },
+    "SCHEDULE": {
+     "type": "Boolean",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    },
+    "ECO MODE": {
+     "type": "Boolean",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    },
+    "ONLINE": {
+     "type": "Boolean",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    }
+   },
+   "commandsEventsQueries": [
+    {
+     "symbol": "SET HEAT SP",
+     "kind": "cmd",
+     "level": "M",
+     "description": "Set heat setpoint.",
+     "arguments": [
+      "VALUE"
+     ]
+    },
+    {
+     "symbol": "SET COOL SP",
+     "kind": "cmd",
+     "level": "M",
+     "description": "Set cool setpoint.",
+     "arguments": [
+      "VALUE"
+     ]
+    },
+    {
+     "symbol": "SET MODE",
+     "kind": "cmd",
+     "level": "M",
+     "description": "Set operation mode.",
+     "arguments": [
+      "VALUE"
+     ]
+    },
+    {
+     "symbol": "SET FAN AUTO",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Set fan auto on/off.",
+     "arguments": [
+      "VALUE"
+     ]
+    },
+    {
+     "symbol": "SET FAN SPEED",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Set fan speed.",
+     "arguments": [
+      "VALUE"
+     ]
+    },
+    {
+     "symbol": "SET SCHEDULE",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Set schedule operation on/off.",
+     "arguments": [
+      "VALUE"
+     ]
+    },
+    {
+     "symbol": "SET ECO MODE",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Set eco mode on/off.",
+     "arguments": [
+      "VALUE"
+     ]
+    },
+    {
+     "symbol": "STATE_UPDATE",
+     "kind": "evt",
+     "level": "M",
+     "description": "State update notification.",
+     "arguments": [
+      "TEMPERATURE",
+      "HEAT SP",
+      "COOL SP",
+      "MODE",
+      "HUMIDITY",
+      "FAN AUTO",
+      "FAN SPEED",
+      "SCHEDULE",
+      "ECO MODE",
+      "ONLINE"
+     ]
+    }
+   ],
+   "notes": [
+    "On/off values are Boolean: <code>true</code> and <code>false</code>; <code>1</code> and <code>0</code> are accepted as equivalent, and BLI itself reports <code>1</code>/<code>0</code>. Temperatures are decimal numbers with an optional unit suffix, <code>C</code> or <code>F</code> (e.g. <code>21.5</code>, <code>21.5C</code>, <code>72F</code>); without a suffix the value is taken in the attribute's declared units. BLI reports temperature attributes rounded to an integer in the gateway's configured temperature units, with the suffix (e.g. <code>72F</code>).",
+    "Mode is one of: Off (system off), Heat (heat only), Cool (cool only), Auto (auto heat/cool), Em.Heat (emergency heat)."
+   ]
+  },
+  {
+   "id": "GPIO",
+   "name": "GPIO",
+   "icon": "gpio",
+   "tagline": "generic digital input/output",
+   "mandatory": "None outright - the source spec marks no GPIO command or the STATE attribute itself as mandatory. If STATE is reported via STATE_UPDATE, values 0 and 1 must be supported.",
+   "optional": "SET, PULSE, TOGGLE commands; STATE values 2-9; ONLINE. Uses the class config hint (door/window/smoke/lock/power/movement).",
+   "argumentDefinitions": {
+    "VALUE": {
+     "type": "Boolean",
+     "values": "Value of GPIO, true / false",
+     "usedBy": [
+      {
+       "action": "SET",
+       "level": "O"
+      }
+     ]
+    },
+    "STATE": {
+     "type": "Enum",
+     "values": "0(M), 1(M), 2-9 optional. Values 0 and 1 are mandatory whenever STATE is reported; the attribute itself is not separately marked mandatory.",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    },
+    "ONLINE": {
+     "type": "Boolean",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    }
+   },
+   "commandsEventsQueries": [
+    {
+     "symbol": "SET",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Set value.",
+     "arguments": [
+      "VALUE"
+     ]
+    },
+    {
+     "symbol": "PULSE",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Set on then off."
+    },
+    {
+     "symbol": "TOGGLE",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Toggle current value."
+    },
+    {
+     "symbol": "STATE_UPDATE",
+     "kind": "evt",
+     "level": "O",
+     "description": "State update notification.",
+     "arguments": [
+      "STATE",
+      "ONLINE"
+     ]
+    }
+   ],
+   "notes": [
+    "Example command: <code>Garden/Pool/GPIO/Filter/SET?VALUE=true</code>."
+   ]
+  },
+  {
+   "id": "AVRENDERER",
+   "symbol": "AV renderer",
+   "name": "AV renderer (legacy)",
+   "icon": "avrenderer",
+   "tagline": "legacy B&O NetworkLink products - IR / Beo4 / BeoRemote One simulation, superseded by RENDERER + PLAYER_SOURCE + CONTENT_PROVIDER",
+   "mandatory": "None - this is a legacy type for NetworkLink products, kept for existing installs.",
+   "optional": "Legacy IR key simulation (Beo4, BeoRemote One, Light/Control), plus BNR-protocol commands whose option lists are product-dependent: volume, standby, picture/sound modes, playqueue.",
+   "argumentDefinitions": {
+    "Action": {
+     "type": "Enum",
+     "values": "Press, Continue, Key release",
+     "usedBy": [
+      {
+       "action": "Light",
+       "level": "O"
+      },
+      {
+       "action": "Control",
+       "level": "O"
+      }
+     ]
+    },
+    "Command": {
+     "type": "Key code",
+     "values": "A large fixed vocabulary (STANDBY, digit keys, transport keys, FUNCTION_1..40, cursor keys, and more) - full enumeration in this card's notes below",
+     "usedBy": [
+      {
+       "action": "Light",
+       "level": "O"
+      },
+      {
+       "action": "Control",
+       "level": "O"
+      },
+      {
+       "action": "Beo4 command",
+       "level": "O"
+      },
+      {
+       "action": "Beo4 advanced command",
+       "level": "O"
+      }
+     ]
+    },
+    "Destination selector": {
+     "type": "Enum",
+     "values": "Audio_source, Video_source, V.TAPE/V.MEM",
+     "usedBy": [
+      {
+       "action": "Beo4 command",
+       "level": "O"
+      },
+      {
+       "action": "Beo4 advanced command",
+       "level": "O"
+      }
+     ]
+    },
+    "Link": {
+     "type": "Enum",
+     "values": "Local_Default_source or Remote_source_(main_room) for Beo4 advanced command; true or false for Channel selection - only necessary for sources that have a local source, to distinguish between the local and the remote source. May also be required for controlling products in OPTION 4.",
+     "usedBy": [
+      {
+       "action": "Beo4 advanced command",
+       "level": "O"
+      },
+      {
+       "action": "Channel selection",
+       "level": "O"
+      }
+     ]
+    },
+    "Secondary source": {
+     "type": "Enum",
+     "values": "DEFAULT or V.TAPE2_DVD2_V.MEM2",
+     "usedBy": [
+      {
+       "action": "Beo4 advanced command",
+       "level": "O"
+      }
+     ]
+    },
+    "Network source": {
+     "type": "String",
+     "values": "Similar to the Link code, for the Channel selection command",
+     "usedBy": [
+      {
+       "action": "BeoRemote One command",
+       "level": "O"
+      },
+      {
+       "action": "BeoRemote One Source Selection",
+       "level": "O"
+      }
+     ]
+    },
+    "Source": {
+     "type": "String",
+     "values": "Large product-dependent source list, for Channel Selection and BeoRemote One Source Selection - full enumeration in this card's notes below",
+     "usedBy": [
+      {
+       "action": "BeoRemote One Source Selection",
+       "level": "O"
+      },
+      {
+       "action": "Channel selection",
+       "level": "O"
+      }
+     ]
+    },
+    "Channel": {
+     "type": "Integer",
+     "values": "Channel number",
+     "usedBy": [
+      {
+       "action": "Channel selection",
+       "level": "O"
+      }
+     ]
+    }
+   },
+   "commandsEventsQueries": [
+    {
+     "symbol": "Beo4 command",
+     "kind": "cmd",
+     "level": "L",
+     "description": "IR simul, default attributes.",
+     "arguments": [
+      "Command",
+      "Destination selector"
+     ]
+    },
+    {
+     "symbol": "Beo4 advanced command",
+     "kind": "cmd",
+     "level": "L",
+     "description": "Complete IR simul.",
+     "arguments": [
+      "Command",
+      "Destination selector",
+      "Link",
+      "Secondary source"
+     ]
+    },
+    {
+     "symbol": "BeoRemote One command",
+     "kind": "cmd",
+     "level": "L",
+     "description": "Complete IR simul.",
+     "arguments": [
+      "Network source"
+     ]
+    },
+    {
+     "symbol": "BeoRemote One Source Selection",
+     "kind": "cmd",
+     "level": "L",
+     "description": "Simul of BeoRemote One source selection.",
+     "arguments": [
+      "Source",
+      "Network source"
+     ]
+    },
+    {
+     "symbol": "Channel selection",
+     "kind": "cmd",
+     "level": "L",
+     "description": "Channel selection from source.",
+     "arguments": [
+      "Source",
+      "Channel",
+      "Link"
+     ]
+    },
+    {
+     "symbol": "Light",
+     "kind": "evt",
+     "level": "L",
+     "description": "Light function event.",
+     "arguments": [
+      "Action",
+      "Command"
+     ]
+    },
+    {
+     "symbol": "Control",
+     "kind": "evt",
+     "level": "L",
+     "description": "Control function event.",
+     "arguments": [
+      "Action",
+      "Command"
+     ]
+    },
+    {
+     "symbol": "Cinema mode",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Turn On/Off Cinema Mode. Argument options are product-dependent (BNR protocol).",
+     "capability": "BNR"
+    },
+    {
+     "symbol": "Picture mode",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Select between available Picture modes. Argument options are product-dependent (BNR protocol).",
+     "capability": "BNR"
+    },
+    {
+     "symbol": "Sound mode",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Select between available Sound modes. Argument options are product-dependent (BNR protocol).",
+     "capability": "BNR"
+    },
+    {
+     "symbol": "Speaker group",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Select between available Speaker groups. Argument options are product-dependent (BNR protocol).",
+     "capability": "BNR"
+    },
+    {
+     "symbol": "Stand position",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Select between available Stand Positions. Argument options are product-dependent (BNR protocol).",
+     "capability": "BNR"
+    },
+    {
+     "symbol": "Select channel",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Select Channel of Source. Argument options are product-dependent (BNR protocol).",
+     "capability": "BNR"
+    },
+    {
+     "symbol": "Select source",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Select Source from Source list. Argument options are product-dependent (BNR protocol).",
+     "capability": "BNR"
+    },
+    {
+     "symbol": "Recall profile",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Select saved Profile. Argument options are product-dependent (BNR protocol).",
+     "capability": "BNR"
+    },
+    {
+     "symbol": "Save profile",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Save Profile. Argument options are product-dependent (BNR protocol).",
+     "capability": "BNR"
+    },
+    {
+     "symbol": "Send command",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Send BeoRemote One command.",
+     "capability": "BNR"
+    },
+    {
+     "symbol": "Send digit",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Send BeoRemote One digit.",
+     "capability": "BNR"
+    },
+    {
+     "symbol": "Master volume adjust",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Mute, Step Up and Step Down volume of all joined devices with the product."
+    },
+    {
+     "symbol": "Master volume level",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Set absolute volume level of all joined devices with the product."
+    },
+    {
+     "symbol": "Volume adjust",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Mute, Step Up and Step Down volume of product."
+    },
+    {
+     "symbol": "Volume level",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Set absolute volume level of product."
+    },
+    {
+     "symbol": "Playqueue add Deezer playlist",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Add Deezer playlist to Playqueue."
+    },
+    {
+     "symbol": "Playqueue add TuneIn station",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Add TuneIn station to Playqueue."
+    },
+    {
+     "symbol": "Playqueue add URL",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Add URL stream to Playqueue."
+    },
+    {
+     "symbol": "Playqueue clean",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Clean Playqueue."
+    },
+    {
+     "symbol": "Standby",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Standby product."
+    },
+    {
+     "symbol": "All standby",
+     "kind": "cmd",
+     "level": "O",
+     "description": "All products standby."
+    },
+    {
+     "symbol": "All standby",
+     "kind": "evt",
+     "level": "O",
+     "description": "All products standby."
+    }
+   ],
+   "notes": [
+    "Beo4 command, Beo4 advanced command, BeoRemote One command, BeoRemote One Source Selection, Channel Selection, Light and Control are Legacy Commands. The source spec names Cinema mode, Picture mode, Recall profile, Save profile, Select channel, Select source, Sound mode, Speaker group and Stand position as '(among others) BNR Protocol based', with product-dependent (product type and configuration) argument option lists; Send command and Send digit are tagged BNR here too, by the same 'among others', but the source does not name them individually.",
+    "Full Command key code enumeration: STANDBY, SLEEP, TV, RADIO, AUX_V_DTV2, AUX_A, VTR_V.MEM_DVD2, CDV_DVD, CAMCORDER_CAMERA, TEXT, V_SAT_DTV, PC, DOORCAM_V.AUX2, TP1_A.MEM, CD, PH_N.RADIO, TP2_N.MUSIC_USB, CD2_JOIN, VTR2_V.MEM2_DVD2, MEDIA, WEB, PHOTO, USB2, SERVER, NET, PICTURE_IN_PICTURE_P-AND-P; CIFFER_0_Digit_0 through CIFFER_9_Digit_9; STEP_UP, STEP_DW, REWIND, REC_RETURN_RETURN, WIND, GO_PLAY, STOP, CNTL_WIND_Yellow, CNTL_REWIND_Green, CNTL_STEP_UP_Blue, CNTL_STEP_DW_Red; MUTE, PICTURE_TOGGLE_P.MUTE, PICTURE_FORMAT_FORMAT, SOUND_SPEAKER, MENU, ANALOG_UP_1_Volume_UP, ANALOG_DW_1_Volume_DOWN, CINEMA_ON, CINEMA_OFF, OPEN_STAND_STAND; CLEAR, STORE, RESET_INDEX, BACK, CMD_A_MOTS, GOTO_TRACK_LAMP, SHOW_CLOCK_CLOCK, EJECT, RECORD, MEDIUM_SELECT_SELECT, TURN_SOUND, EXIT; CNTL_0_SHIFT-0_EDIT, CNTL_1_SHIFT-1_RANDOM, CNTL_2_SHIFT-2, CNTL_3_SHIFT-3_REPEAT, CNTL_4_SHIFT-4_SELECT, CNTL_5_SHIFT-5, CNTL_6_SHIFT-6, CNTL_7_SHIFT-7, CNTL_8_SHIFT-8, CNTL_9_SHIFT-9, C_REWIND_Continue_REWIND, C_WIND_Continue_WIND, C_STEP_UP_Continue_step_UP, C_STEP_DW_Continue_step_DOWN, CONTINUE_Continue_(other_keys), CNTL_C_REWIND_Continue_Green, CNTL_C_WIND_Continue_Yellow, CNTL_C_STEP_UP_Continue_Blue, CNTL_C_STEP_DW_Continue_Red, KEY_RELEASE; FUNCTION_1 through FUNCTION_40; SELECT_Cursor_SELECT, CURSOR_UP, CURSOR_DW, CURSOR_LEFT, CURSOR_RIGHT.",
+    "Full Source list (for Channel Selection and BeoRemote One Source Selection - sources marked (BeoRemote One) are for BeoRemote One command): A.AUX, A.AUX (BeoRemote One), A.AUX playback, A.MEM (BeoRemote One), AV IN (BeoRemote One), AirPlay (BeoRemote One), BLGW APP (BeoRemote One), BLUETOOTH (BeoRemote One), CAMERA, CAMERA (BeoRemote One), CD, CD (BeoRemote One), DEEZER (BeoRemote One), DLNA DMR playback, DLNA-DMR (BeoRemote One), DTV, DTV2, DVB, RADIO (BeoRemote One), DVD, DVD2, HDMI 1 (BeoRemote One), HDMI 2 (BeoRemote One), HDMI 3 (BeoRemote One), HDMI 4 (BeoRemote One), HDMI 5 (BeoRemote One), HDMI 6 (BeoRemote One), HDMI 7 (BeoRemote One), HDMI 8 (BeoRemote One), HOMEMEDIA (BeoRemote One), JOIN, JOIN (toggle) (BeoRemote One), LINE IN (BeoRemote One), MATRIX 1 (BeoRemote One), MATRIX 10 (BeoRemote One), MATRIX 11 (BeoRemote One), MATRIX 12 (BeoRemote One), MATRIX 13 (BeoRemote One), MATRIX 14 (BeoRemote One), MATRIX 15 (BeoRemote One), MATRIX 16 (BeoRemote One), MATRIX 2 (BeoRemote One), MATRIX 3 (BeoRemote One), MATRIX 4 (BeoRemote One), MATRIX 5 (BeoRemote One), MATRIX 6 (BeoRemote One), MATRIX 7 (BeoRemote One), MATRIX 8 (BeoRemote One), MATRIX 9 (BeoRemote One), MATRIX input 01, MATRIX input 02, MATRIX input 03, MATRIX input 04, MATRIX input 05, MATRIX input 06, MATRIX input 07, MATRIX input 08, MATRIX input 09, MATRIX input 1, MATRIX input 10, MATRIX input 11, MATRIX input 12, MATRIX input 13, MATRIX input 14, MATRIX input 15, MATRIX input 16, MATRIX input 17, MATRIX input 18, MATRIX input 19, MATRIX input 2, MATRIX input 20, MATRIX input 21, MATRIX input 22, MATRIX input 23, MATRIX input 24, MATRIX input 25, MATRIX input 26, MATRIX input 27, MATRIX input 28, MATRIX input 29, MATRIX input 3, MATRIX input 30, MATRIX input 31, MATRIX input 32, MATRIX input 4, MATRIX input 5, MATRIX input 6, MATRIX input 7, MATRIX input 8, MATRIX input 9, MEDIA, MUSIC (BeoRemote One), MUSIC ON (BeoRemote One), N.MUSIC, N.RADIO, NET, NET RADIO (BeoRemote One), PATTERNPLAY (BeoRemote One), PC, PERSONAL 1 (BeoRemote One), PERSONAL 2 (BeoRemote One), PERSONAL 3 (BeoRemote One), PERSONAL 4 (BeoRemote One), PERSONAL 5 (BeoRemote One), PERSONAL 6 (BeoRemote One), PERSONAL 7 (BeoRemote One), PERSONAL 8 (BeoRemote One), PHOTO, Q-Play playback, QPLAY (BeoRemote One), RADIO, RADIO (BeoRemote One), RECORDINGS (BeoRemote One), SERVER, SPOTIFY (BeoRemote One), Spotify playback, TUNEIN (BeoRemote One), TV, TV (BeoRemote One), TV ON (BeoRemote One), USB (BeoRemote One), USB 2 (BeoRemote One), USB2, V.AUX2, V.MEM, VTR2, WEB, WEBMEDIA (BeoRemote One), YOUTUBE (BeoRemote One)."
+   ]
+  },
+  {
+   "id": "CONTENT_PROVIDER",
+   "name": "Content provider",
+   "icon": "content",
+   "tagline": "content search/browse source, e.g. DLNA, TuneIn, Deezer",
+   "mandatory": "providerType attribute; SEARCH and BROWSE queries; ID argument on the favourite commands. May not be present on every gateway.",
+   "optional": "SUGGESTIONS, CONTENT_DETAILS, CONTENT_SELECTED, ADD_TO_FAVOURITES, REMOVE_FROM_FAVOURITES, CONNECTION state, ONLINE.",
+   "resourceAttributes": [
+    {
+     "name": "providerType",
+     "type": "String",
+     "level": "M",
+     "description": "Type of content returned by this provider, e.g. dlna - a well-known constant, easily derived from the profile name, used by applications to match source capabilities with the provided content."
+    }
+   ],
+   "argumentDefinitions": {
+    "providerType": {
+     "type": "String",
+     "values": "Provider type to query, e.g. tidal - selects the service when one resource serves several provider types",
+     "usedBy": [
+      {
+       "action": "SEARCH",
+       "level": "O"
+      },
+      {
+       "action": "BROWSE",
+       "level": "O"
+      },
+      {
+       "action": "SUGGESTIONS",
+       "level": "O"
+      },
+      {
+       "action": "CONTENT_DETAILS",
+       "level": "O"
+      }
+     ]
+    },
+    "filter": {
+     "type": "String",
+     "values": "The filter to search; empty returns everything",
+     "usedBy": [
+      {
+       "action": "SEARCH",
+       "level": "O"
+      }
+     ]
+    },
+    "type": {
+     "type": "String",
+     "values": "The type to return, e.g. artist, album or track",
+     "usedBy": [
+      {
+       "action": "SEARCH",
+       "level": "O"
+      },
+      {
+       "action": "BROWSE",
+       "level": "O"
+      },
+      {
+       "action": "SUGGESTIONS",
+       "level": "O"
+      }
+     ]
+    },
+    "offset": {
+     "type": "Integer",
+     "values": "First index to return, default 0",
+     "usedBy": [
+      {
+       "action": "SEARCH",
+       "level": "O"
+      },
+      {
+       "action": "BROWSE",
+       "level": "O"
+      },
+      {
+       "action": "SUGGESTIONS",
+       "level": "O"
+      }
+     ]
+    },
+    "count": {
+     "type": "Integer",
+     "values": "Number of records desired, 0 for all, defaults to 0",
+     "usedBy": [
+      {
+       "action": "SEARCH",
+       "level": "O"
+      },
+      {
+       "action": "BROWSE",
+       "level": "O"
+      },
+      {
+       "action": "SUGGESTIONS",
+       "level": "O"
+      }
+     ]
+    },
+    "id": {
+     "type": "String",
+     "values": "The internal id of the item to browse (empty or omitted for the main browsing categories), or of the item whose details are requested",
+     "usedBy": [
+      {
+       "action": "BROWSE",
+       "level": "O"
+      },
+      {
+       "action": "CONTENT_DETAILS",
+       "level": "O"
+      }
+     ]
+    },
+    "ID": {
+     "type": "String",
+     "values": "The internal id of the content",
+     "usedBy": [
+      {
+       "action": "ADD_TO_FAVOURITES",
+       "level": "M"
+      },
+      {
+       "action": "REMOVE_FROM_FAVOURITES",
+       "level": "M"
+      },
+      {
+       "action": "CONTENT_SELECTED",
+       "level": "O"
+      }
+     ]
+    },
+    "PROVIDER_TYPE": {
+     "type": "String",
+     "values": "Provider type the content belongs to",
+     "usedBy": [
+      {
+       "action": "ADD_TO_FAVOURITES",
+       "level": "O"
+      },
+      {
+       "action": "REMOVE_FROM_FAVOURITES",
+       "level": "O"
+      }
+     ]
+    },
+    "ONLINE": {
+     "type": "Boolean",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    },
+    "CONNECTION": {
+     "type": "Enum",
+     "values": "Indicates the authentication/authorization connection state: valid (authenticated and authorized), invalid (no longer valid, should re-authenticate and authorize), unauthorized (authenticated but not authorized - e.g. the BeoCloud connection is established but not authorized on Deezer), error (unknown error, should re-authenticate and authorize)",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    }
+   },
+   "commandsEventsQueries": [
+    {
+     "symbol": "SEARCH",
+     "kind": "qry",
+     "level": "M",
+     "description": "Performs a filter search.",
+     "arguments": [
+      "providerType",
+      "filter",
+      "type",
+      "offset",
+      "count"
+     ]
+    },
+    {
+     "symbol": "BROWSE",
+     "kind": "qry",
+     "level": "M",
+     "description": "Lists the sub-items of a given item, or all the main browsing categories if id is empty or omitted.",
+     "arguments": [
+      "providerType",
+      "type",
+      "offset",
+      "count",
+      "id"
+     ]
+    },
+    {
+     "symbol": "SUGGESTIONS",
+     "kind": "qry",
+     "level": "O",
+     "description": "Returns a list of suggested items.",
+     "arguments": [
+      "providerType",
+      "type",
+      "offset",
+      "count"
+     ]
+    },
+    {
+     "symbol": "CONTENT_DETAILS",
+     "kind": "qry",
+     "level": "O",
+     "description": "Returns the details of one content item, by id.",
+     "arguments": [
+      "providerType",
+      "id"
+     ]
+    },
+    {
+     "symbol": "CONTENT_SELECTED",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Notifies the provider that a given content has been selected for playing, to improve future suggestions.",
+     "arguments": [
+      "ID"
+     ]
+    },
+    {
+     "symbol": "ADD_TO_FAVOURITES",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Adds an item to the favourite list.",
+     "arguments": [
+      "ID",
+      "PROVIDER_TYPE"
+     ]
+    },
+    {
+     "symbol": "REMOVE_FROM_FAVOURITES",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Removes an item from the favourite list.",
+     "arguments": [
+      "ID",
+      "PROVIDER_TYPE"
+     ]
+    },
+    {
+     "symbol": "STATE_UPDATE",
+     "kind": "evt",
+     "level": "O",
+     "description": "State update notification.",
+     "arguments": [
+      "ONLINE",
+      "CONNECTION"
+     ]
+    }
+   ],
+   "notes": [
+    "This resource type is not fully aligned with the rest of the SRTs: query arguments are lowercase (<code>providerType</code>, <code>filter</code>, <code>type</code>, <code>offset</code>, <code>count</code>, <code>id</code>), while command arguments are uppercase (<code>ID</code>, <code>PROVIDER_TYPE</code>). Resources of this type may not be present on the gateway.",
+    "The same queries and commands are also offered by a RENDERER that declares the <code>CONTENT_PROVIDER</code> capability; such a resource publishes <code>contentProviderTypes</code> (comma-separated provider types) instead of <code>providerType</code>, and receives the requested provider in the <code>providerType</code> query argument. BLI looks a provider up by an exact <code>providerType</code> match first, then by a token of <code>contentProviderTypes</code>.",
+    "Result structure for SEARCH/BROWSE: providerType (provider type, e.g. dlna), result - a code indicating if the result is valid, defaulting to valid: valid (the query was successfully performed), invalid (the query was not performed because the connection is not valid, authentication and authorization should be redone), unauthorized (the query was not authorized), error (an unknown error) - total (only present if result is valid or missing - the number of matching elements, usually greater than the number returned), items[] (only present if result is valid or missing; type, name, id, images[] sorted by size, url, trackNumber, artist, album, and a nested items[] of sub-items).",
+    "<code>count</code> defaults to 0, which means all records - there is no source-spec guidance on provider-side page-size limits.",
+    "HIP examples from the source spec: <code>area/zone/CONTENT_PROVIDER/name/SEARCH?type=track&amp;filter=Michael&amp;offset=0&amp;count=20</code> (first 20 tracks matching \"Michael\"), <code>area/zone/CONTENT_PROVIDER/name/BROWSE?type=track&amp;id=some_id</code> (all songs of the album with id \"some_id\")."
+   ]
+  },
+  {
+   "id": "PLAYER_SOURCE",
+   "name": "Player source",
+   "icon": "player",
+   "tagline": "a renderable source (e.g. YOUTUBE, an HDMI input) exposed to a RENDERER",
+   "mandatory": "None - implement whatever transport/navigation the underlying source actually supports.",
+   "optional": "Transport (PLAY/PAUSE/STOP/NEXT/PREV/SEEK), navigation keys, channel/digit input, playqueue management, GET_PLAYQUEUE.",
+   "argumentDefinitions": {
+    "REF_TYPE": {
+     "type": "Enum",
+     "values": "REL_TIME, ABS_TIME",
+     "usedBy": [
+      {
+       "action": "SEEK",
+       "level": "O"
+      }
+     ]
+    },
+    "TIME": {
+     "type": "Integer",
+     "values": "Time value to set",
+     "usedBy": [
+      {
+       "action": "SEEK",
+       "level": "O"
+      }
+     ]
+    },
+    "URL": {
+     "type": "String",
+     "values": "URL of item to be added",
+     "usedBy": [
+      {
+       "action": "ADD_TO_PLAYQUEUE",
+       "level": "O"
+      }
+     ]
+    },
+    "TITLE": {
+     "type": "String",
+     "values": "Title of item to be added",
+     "usedBy": [
+      {
+       "action": "ADD_TO_PLAYQUEUE",
+       "level": "O"
+      }
+     ]
+    },
+    "ALBUM": {
+     "type": "String",
+     "values": "Album of item to be added",
+     "usedBy": [
+      {
+       "action": "ADD_TO_PLAYQUEUE",
+       "level": "O"
+      }
+     ]
+    },
+    "ARTIST": {
+     "type": "String",
+     "values": "Artist/creator of item to be added",
+     "usedBy": [
+      {
+       "action": "ADD_TO_PLAYQUEUE",
+       "level": "O"
+      }
+     ]
+    },
+    "ALBUM_ART_URL": {
+     "type": "String",
+     "values": "Album art URL of item to be added",
+     "usedBy": [
+      {
+       "action": "ADD_TO_PLAYQUEUE",
+       "level": "O"
+      }
+     ]
+    },
+    "DURATION": {
+     "type": "String",
+     "values": "Duration of item to be added",
+     "usedBy": [
+      {
+       "action": "ADD_TO_PLAYQUEUE",
+       "level": "O"
+      }
+     ]
+    },
+    "FROM_INDEX": {
+     "type": "Integer",
+     "values": "Initial position of item to be moved",
+     "usedBy": [
+      {
+       "action": "MOVE_ITEM_IN_PLAYQUEUE",
+       "level": "O"
+      }
+     ]
+    },
+    "TO_INDEX": {
+     "type": "Integer",
+     "values": "Final position of item to be moved",
+     "usedBy": [
+      {
+       "action": "MOVE_ITEM_IN_PLAYQUEUE",
+       "level": "O"
+      }
+     ]
+    },
+    "INDEX": {
+     "type": "Integer",
+     "values": "Position of item to be removed",
+     "usedBy": [
+      {
+       "action": "REMOVE_FROM_PLAYQUEUE",
+       "level": "O"
+      }
+     ]
+    },
+    "DIGIT": {
+     "type": "Integer",
+     "values": "Digit to be sent",
+     "usedBy": [
+      {
+       "action": "SEND_DIGIT",
+       "level": "O"
+      }
+     ]
+    },
+    "ONLINE": {
+     "type": "Boolean",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    },
+    "STATE": {
+     "type": "Enum",
+     "values": "PLAY, PAUSE, STOP, NONE",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    },
+    "MODE": {
+     "type": "Enum",
+     "values": "NORMAL, SHUFFLE, INTRO, REPEAT_ONE, REPEAT_ALL",
+     "usedBy": [
+      {
+       "action": "SET_MODE",
+       "level": "O"
+      },
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    },
+    "NOW_PLAYING": {
+     "type": "String",
+     "values": "Title of file played",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    },
+    "NOW_PLAYING_DETAILS": {
+     "type": "String",
+     "values": "type: xxxxx; duration: xxxxx; artist: xxxxx; album: xxxxxx; genre: xxxxx",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    },
+    "PLAYQUEUE_REV": {
+     "type": "String",
+     "values": "Revision of the playqueue, for detecting changes (hash, number, etc.)",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    },
+    "PLAYQUEUE_POINTER": {
+     "type": "Integer",
+     "values": "Pointer of current track in the playqueue",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    }
+   },
+   "commandsEventsQueries": [
+    {
+     "symbol": "SET_MODE",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Set Player in specific mode.",
+     "arguments": [
+      "MODE"
+     ]
+    },
+    {
+     "symbol": "PLAY",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Send Play command to Player."
+    },
+    {
+     "symbol": "PAUSE",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Send Pause command to Player."
+    },
+    {
+     "symbol": "STOP",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Send Stop command to Player."
+    },
+    {
+     "symbol": "NEXT",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Send Next command to Player."
+    },
+    {
+     "symbol": "PREV",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Send Previous command to Player."
+    },
+    {
+     "symbol": "SEEK",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Send Seek command to Player.",
+     "arguments": [
+      "REF_TYPE",
+      "TIME"
+     ]
+    },
+    {
+     "symbol": "UP",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Send Up command to Player."
+    },
+    {
+     "symbol": "DOWN",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Send Down command to Player."
+    },
+    {
+     "symbol": "LEFT",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Send Left command to Player."
+    },
+    {
+     "symbol": "RIGHT",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Send Right command to Player."
+    },
+    {
+     "symbol": "ENTER",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Send Enter command to Player."
+    },
+    {
+     "symbol": "RETURN",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Send Return command to Player."
+    },
+    {
+     "symbol": "CH_UP",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Send Channel Up command to Player."
+    },
+    {
+     "symbol": "CH_DW",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Send Channel Down command to Player."
+    },
+    {
+     "symbol": "SEND_DIGIT",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Send Digit to Player.",
+     "arguments": [
+      "DIGIT"
+     ]
+    },
+    {
+     "symbol": "CLEAR_PLAYQUEUE",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Clear Playqueue of Player/Source."
+    },
+    {
+     "symbol": "ADD_TO_PLAYQUEUE",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Add item to Playqueue of Player/Source.",
+     "arguments": [
+      "URL",
+      "TITLE",
+      "ALBUM",
+      "ARTIST",
+      "ALBUM_ART_URL",
+      "DURATION"
+     ]
+    },
+    {
+     "symbol": "MOVE_ITEM_IN_PLAYQUEUE",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Move item position in Playqueue of Player/Source.",
+     "arguments": [
+      "FROM_INDEX",
+      "TO_INDEX"
+     ]
+    },
+    {
+     "symbol": "REMOVE_FROM_PLAYQUEUE",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Remove item from Playqueue of Player/Source.",
+     "arguments": [
+      "INDEX"
+     ]
+    },
+    {
+     "symbol": "GET_PLAYQUEUE",
+     "kind": "qry",
+     "level": "O",
+     "description": "Returns the same result structure as SEARCH/BROWSE, plus PLAYQUEUE_REV in the response."
+    },
+    {
+     "symbol": "STATE_UPDATE",
+     "kind": "evt",
+     "level": "O",
+     "description": "State update notification.",
+     "arguments": [
+      "ONLINE",
+      "STATE",
+      "MODE",
+      "NOW_PLAYING",
+      "NOW_PLAYING_DETAILS",
+      "PLAYQUEUE_REV",
+      "PLAYQUEUE_POINTER"
+     ]
+    }
+   ],
+   "notes": [
+    "Source capabilities (which content, returned by a content provider, can be added to this source's play queue) are not yet modelled in the spec.",
+    "This card documents PLAYER_SOURCE as defined in Resources.org. The imported SOURCE resource type (see RENDERER resource types below) comes from the separate renderer.org and models a similar concept - a source of content for a renderer - via its own composable capabilities (POWER mandatory; NAVIGATION, CHANNEL, PLAYER, CONTENT, APPLICATION, CUSTOM_COMMAND, PLAYQUEUE, MULTIROOM optional) rather than this card's flat command list. Both are reproduced as their respective source documents define them."
+   ]
+  },
+  {
+   "id": "RENDERER",
+   "name": "Renderer",
+   "icon": "renderer",
+   "tagline": "legacy card -- a RENDERER is defined by the RENDERER resource type (capability composition) below",
+   "mandatory": "The mandatory capabilities POWER (TURN_ON, STANDBY), INPUT (SELECT_INPUT, INPUT state, LIST_INPUTS) and VOLUME (VOLUME_UP, VOLUME_DOWN). See the RENDERER resource type for the optional capabilities.",
+   "optional": "SET_VOLUME and SET_MUTE commands, VOLUME and MUTE states (VOLUME); REBOOT (POWER); ONLINE.",
+   "argumentDefinitions": {
+    "VOLUME": {
+     "type": "Integer",
+     "values": "0..100",
+     "capability": "VOLUME",
+     "usedBy": [
+      {
+       "action": "SET_VOLUME",
+       "level": "O"
+      },
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    },
+    "MUTE": {
+     "type": "Boolean",
+     "usedBy": [
+      {
+       "action": "SET_MUTE",
+       "level": "O"
+      },
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    },
+    "INPUT": {
+     "type": "String",
+     "values": "Input address, as returned by LIST_INPUTS",
+     "capability": "INPUT",
+     "usedBy": [
+      {
+       "action": "SELECT_INPUT",
+       "level": "M"
+      },
+      {
+       "action": "STATE_UPDATE",
+       "level": "M"
+      }
+     ]
+    },
+    "ONLINE": {
+     "type": "Boolean",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    }
+   },
+   "commandsEventsQueries": [
+    {
+     "symbol": "TURN_ON",
+     "kind": "cmd",
+     "level": "M",
+     "capability": "POWER",
+     "description": "Turn on renderer."
+    },
+    {
+     "symbol": "STANDBY",
+     "kind": "cmd",
+     "level": "M",
+     "capability": "POWER",
+     "description": "Turn off renderer."
+    },
+    {
+     "symbol": "SELECT_INPUT",
+     "kind": "cmd",
+     "level": "M",
+     "capability": "INPUT",
+     "description": "Select an input by address. This is the command the BLI sends for a source selection (SELECT_INPUT?INPUT=$INPUT_ADDRESS); there is no SELECT_SOURCE command.",
+     "arguments": [
+      "INPUT"
+     ]
+    },
+    {
+     "symbol": "LIST_INPUTS",
+     "kind": "qry",
+     "level": "M",
+     "capability": "INPUT",
+     "description": "Returns the available inputs; see the INPUT capability."
+    },
+    {
+     "symbol": "VOLUME_UP",
+     "kind": "cmd",
+     "level": "M",
+     "capability": "VOLUME",
+     "description": "Step volume up."
+    },
+    {
+     "symbol": "VOLUME_DOWN",
+     "kind": "cmd",
+     "level": "M",
+     "capability": "VOLUME",
+     "description": "Step volume down."
+    },
+    {
+     "symbol": "SET_VOLUME",
+     "kind": "cmd",
+     "level": "O",
+     "capability": "VOLUME",
+     "description": "Set absolute volume.",
+     "arguments": [
+      "VOLUME"
+     ]
+    },
+    {
+     "symbol": "SET_MUTE",
+     "kind": "cmd",
+     "level": "O",
+     "capability": "VOLUME",
+     "description": "Set mute state of renderer.",
+     "arguments": [
+      "MUTE"
+     ]
+    },
+    {
+     "symbol": "STATE_UPDATE",
+     "kind": "evt",
+     "level": "M",
+     "description": "State update notification.",
+     "arguments": [
+      "INPUT",
+      "VOLUME",
+      "MUTE",
+      "ONLINE"
+     ]
+    }
+   ],
+   "notes": [
+    "This card used to reproduce the RENDERER SRT of the retired Resources.org (SET_VOLUME mandatory; optional SET_MUTE, STANDBY, TURN_ON, SELECT_SOURCE; STATE ON/OFF and SOURCE states), which contradicted renderer.org's capability model. It now follows the capability model, which is what the BLI core and the drivers implement (Mozart_internal.lua, the RENDERER reference driver): volume is VOLUME_UP/VOLUME_DOWN mandatory and SET_VOLUME optional, and source selection is INPUT's SELECT_INPUT. The BLI's own SYNCHRONIZED_SOURCE_SELECTION built-in ends in SELECT_INPUT?INPUT=$INPUT_ADDRESS on the renderer.",
+    "The rows above are a summary of the mandatory capabilities; the capability cards are normative."
+   ]
+  },
+  {
+   "id": "ALARM",
+   "name": "Alarm",
+   "icon": "alarm",
+   "tagline": "alarm panel - user interfaces group and handle all the alarms of a zone in one widget",
+   "mandatory": "Support ARM and DISARM; STATE_UPDATE must report MODE, ALARM and READY. CODE is required by ARM and DISARM.",
+   "optional": "TRIGGER ALARM, per-alarm-type booleans (FIRE/BURGLARY/PANIC), ONLINE.",
+   "argumentDefinitions": {
+    "MODE": {
+     "usedBy": [
+      {
+       "action": "ARM",
+       "level": "M",
+       "type": "Enum",
+       "values": "HOME(M), AWAY, and custom values (starting with _) - requested arm mode"
+      },
+      {
+       "action": "STATE_UPDATE",
+       "level": "M",
+       "type": "Enum",
+       "values": "ARM AWAY, ARM HOME(M), DISARM - current arm mode feedback"
+      }
+     ]
+    },
+    "CODE": {
+     "type": "String",
+     "values": "Code to be sent to the alarm",
+     "usedBy": [
+      {
+       "action": "ARM",
+       "level": "M"
+      },
+      {
+       "action": "DISARM",
+       "level": "M"
+      }
+     ]
+    },
+    "ALARM": {
+     "usedBy": [
+      {
+       "action": "TRIGGER ALARM",
+       "level": "M",
+       "type": "Enum",
+       "values": "FIRE, BURGLARY, PANIC, and custom values (starting with _) - which alarm to trigger"
+      },
+      {
+       "action": "STATE_UPDATE",
+       "level": "M",
+       "type": "Boolean",
+       "values": "Whether the alarm is currently triggered"
+      }
+     ]
+    },
+    "READY": {
+     "type": "Boolean",
+     "values": "Alarm ready to be armed",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "M"
+      }
+     ]
+    },
+    "ALARM_FIRE": {
+     "type": "Boolean",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    },
+    "ALARM_BURGLARY": {
+     "type": "Boolean",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    },
+    "ALARM_PANIC": {
+     "type": "Boolean",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    },
+    "ONLINE": {
+     "type": "Boolean",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    }
+   },
+   "commandsEventsQueries": [
+    {
+     "symbol": "ARM",
+     "kind": "cmd",
+     "level": "M",
+     "description": "Set alarm ARM mode.",
+     "arguments": [
+      "MODE",
+      "CODE"
+     ]
+    },
+    {
+     "symbol": "DISARM",
+     "kind": "cmd",
+     "level": "M",
+     "description": "Set alarm DISARM mode.",
+     "arguments": [
+      "CODE"
+     ]
+    },
+    {
+     "symbol": "TRIGGER ALARM",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Trigger Panic/Burglary/Fire alarm signal.",
+     "arguments": [
+      "ALARM"
+     ]
+    },
+    {
+     "symbol": "STATE_UPDATE",
+     "kind": "evt",
+     "level": "M",
+     "description": "State update notification.",
+     "arguments": [
+      "MODE",
+      "ALARM",
+      "READY",
+      "ALARM_FIRE",
+      "ALARM_BURGLARY",
+      "ALARM_PANIC",
+      "ONLINE"
+     ]
+    }
+   ],
+   "notes": [
+    "MODE and ALARM are reused with different meanings depending on which action carries them: as an ARM argument, MODE is the requested mode and ALARM (on TRIGGER ALARM) is which alarm to trigger; on STATE_UPDATE, both are feedback. See each usage in the glossary below.",
+    "Arm modes: ARM HOME - armed, zones bypassed, no delay after armed. ARM AWAY - armed, no zones bypassed, no delay after armed. DISARM - disarmed."
+   ]
+  },
+  {
+   "id": "ALARM_ZONE",
+   "name": "Alarm zone",
+   "icon": "alarmzone",
+   "tagline": "detail zone under an ALARM panel - no commands, state only",
+   "mandatory": "STATE_UPDATE must report OPEN and ALARM.",
+   "optional": "TROUBLE, BYPASSED, ONLINE.",
+   "argumentDefinitions": {
+    "OPEN": {
+     "type": "Boolean",
+     "values": "Zone open (not ready to arm)",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "M"
+      }
+     ]
+    },
+    "ALARM": {
+     "type": "Boolean",
+     "values": "Alarm triggered",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "M"
+      }
+     ]
+    },
+    "TROUBLE": {
+     "type": "Boolean",
+     "values": "Trouble in zone",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    },
+    "BYPASSED": {
+     "type": "Boolean",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    },
+    "ONLINE": {
+     "type": "Boolean",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    }
+   },
+   "commandsEventsQueries": [
+    {
+     "symbol": "STATE_UPDATE",
+     "kind": "evt",
+     "level": "M",
+     "description": "State update notification.",
+     "arguments": [
+      "OPEN",
+      "ALARM",
+      "TROUBLE",
+      "BYPASSED",
+      "ONLINE"
+     ]
+    }
+   ],
+   "notes": [
+    "The parent ALARM resource's state should reflect its zones' states in aggregate."
+   ]
+  },
+  {
+   "id": "ALARM_SENSOR",
+   "name": "Alarm sensor",
+   "icon": "alarmsensor",
+   "tagline": "state-only sensor, like a GPIO without commands",
+   "mandatory": "None - a state-only resource; useful for generic programming across sensor types.",
+   "optional": "ONLINE.",
+   "argumentDefinitions": {
+    "STATE": {
+     "type": "Enum",
+     "values": "0, 1 - true/false can represent activity on a specific partition, zone or motion sensor",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    },
+    "ONLINE": {
+     "type": "Boolean",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    }
+   },
+   "commandsEventsQueries": [
+    {
+     "symbol": "STATE_UPDATE",
+     "kind": "evt",
+     "level": "O",
+     "description": "State update notification.",
+     "arguments": [
+      "STATE",
+      "ONLINE"
+     ]
+    }
+   ],
+   "notes": [
+    "Same as a GPIO type but without commands, only state - useful for generic programming."
+   ]
+  },
+  {
+   "id": "CAMERA",
+   "name": "Camera",
+   "icon": "camera",
+   "tagline": "IP camera that provides a video stream from a real camera, with optional Pan-Tilt-Zoom control and AI detection (movement/face/pet/vehicle)",
+   "mandatory": "Configuration must supply ip, httpPort, user, password, and at least one snapshot or RTSP path.",
+   "optional": "Additional snapshot / MJPEG / RTSP (incl. substream, RTSPS) paths, PTZ commands (gated by supportsPTZ), AI detection attributes (PERSON/PET/VEHICLE/MOTION/FACE).",
+   "configurationParameters": [
+    {
+     "name": "supportsPTZ",
+     "description": "Whether PTZ commands apply",
+     "default": "false"
+    }
+   ],
+   "configurationFields": [
+    {
+     "name": "ip",
+     "type": "string",
+     "level": "M",
+     "description": "IP address of the camera"
+    },
+    {
+     "name": "httpPort",
+     "type": "number",
+     "level": "M",
+     "description": "Port number for getting images or mjpeg video"
+    },
+    {
+     "name": "user",
+     "type": "string",
+     "level": "M",
+     "description": "User name for connection (empty for anonymous)"
+    },
+    {
+     "name": "password",
+     "type": "string",
+     "level": "M",
+     "description": "Password for connection"
+    },
+    {
+     "name": "lowResolutionSnapshotPath",
+     "type": "string",
+     "level": "O",
+     "description": "Path for getting a single, low resolution image"
+    },
+    {
+     "name": "highResolutionSnapshotPath",
+     "type": "string",
+     "level": "O",
+     "description": "Path for getting a single, high resolution image"
+    },
+    {
+     "name": "lowResolutionMjpegPath",
+     "type": "string",
+     "level": "O",
+     "description": "Path for getting a low resolution mjpeg video"
+    },
+    {
+     "name": "highResolutionMjpegPath",
+     "type": "string",
+     "level": "O",
+     "description": "Path for getting a high resolution mjpeg video"
+    },
+    {
+     "name": "rtspPath",
+     "type": "string",
+     "level": "O",
+     "description": "Path for initializing an SD RTSP session"
+    },
+    {
+     "name": "rtspPort",
+     "type": "number",
+     "level": "O",
+     "description": "Port number for initializing an RTSP session"
+    },
+    {
+     "name": "rtspSubstreamPath",
+     "type": "string",
+     "level": "O",
+     "description": "Path for initializing a substream RTSP session"
+    },
+    {
+     "name": "rtspSecure",
+     "type": "bool",
+     "level": "O",
+     "description": "Is the camera using an RTSPS connection?"
+    },
+    {
+     "name": "rtspSecureFingerprint",
+     "type": "string",
+     "level": "O",
+     "description": "If rtspSecure, this field contains the connection fingerprint"
+    },
+    {
+     "name": "rtspVideoCodecs",
+     "type": "array",
+     "level": "O",
+     "description": "Video codecs supported by the main RTSP stream"
+    },
+    {
+     "name": "rtspSubstreamVideoCodecs",
+     "type": "array",
+     "level": "O",
+     "description": "Video codecs supported by the main RTSP substream"
+    }
+   ],
+   "argumentDefinitions": {
+    "PERSON": {
+     "type": "bool",
+     "values": "Is there a person on camera?",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    },
+    "PET": {
+     "type": "bool",
+     "values": "Is there a pet on camera?",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    },
+    "VEHICLE": {
+     "type": "bool",
+     "values": "Is there a vehicle on camera?",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    },
+    "MOTION": {
+     "type": "bool",
+     "values": "Is there something moving on camera?",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    },
+    "FACE": {
+     "type": "bool",
+     "values": "Is there a face on camera?",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    },
+    "PRESET": {
+     "type": "Integer",
+     "values": "Number of the stored preset position to recall; the valid range is device-specific",
+     "capability": "PTZ",
+     "usedBy": [
+      {
+       "action": "PRESET",
+       "level": "O"
+      }
+     ]
+    }
+   },
+   "commandsEventsQueries": [
+    {
+     "symbol": "PAN LEFT",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Pan left.",
+     "capability": "PTZ"
+    },
+    {
+     "symbol": "PAN RIGHT",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Pan right.",
+     "capability": "PTZ"
+    },
+    {
+     "symbol": "PAN STOP",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Stop pan.",
+     "capability": "PTZ"
+    },
+    {
+     "symbol": "TILT UP",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Tilt up.",
+     "capability": "PTZ"
+    },
+    {
+     "symbol": "TILT DOWN",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Tilt down.",
+     "capability": "PTZ"
+    },
+    {
+     "symbol": "TILT STOP",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Stop tilt.",
+     "capability": "PTZ"
+    },
+    {
+     "symbol": "ZOOM IN",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Zoom in.",
+     "capability": "PTZ"
+    },
+    {
+     "symbol": "ZOOM OUT",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Zoom out.",
+     "capability": "PTZ"
+    },
+    {
+     "symbol": "ZOOM STOP",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Zoom stop.",
+     "capability": "PTZ"
+    },
+    {
+     "symbol": "HOME",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Home.",
+     "capability": "PTZ"
+    },
+    {
+     "symbol": "PRESET",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Move to a stored preset position.",
+     "capability": "PTZ",
+     "arguments": [
+      "PRESET"
+     ]
+    },
+    {
+     "symbol": "STATE_UPDATE",
+     "kind": "evt",
+     "level": "O",
+     "description": "The camera state was updated.",
+     "arguments": [
+      "PERSON",
+      "PET",
+      "VEHICLE",
+      "MOTION",
+      "FACE"
+     ]
+    }
+   ],
+   "notes": [
+    "PTZ commands only apply when the supportsPTZ config parameter is true.",
+    "Two methods are available for each camera instance: updateFingerprint, which updates rtspSecureFingerprint, and synchronizeCapabilities, which synchronizes all the camera capabilities (such as video codecs).",
+    "Access: JPEG snapshot (<code>GET /a/view/$AREA/$ZONE/CAMERA/$NAME/snapshot?hr=</code>), MJPEG (<code>.../mjpeg?hr=</code>), or RTSP (<code>rtsp://$GATEWAY_HOST:554/$AREA/$ZONE/CAMERA/$NAME</code>, append <code>/SUBSTREAM</code> if supported). Gateways do not implement RTSP-over-HTTP.",
+    "Recommended client flow: use JPEG or MJPEG only when the camera supplies a corresponding path. With RTSP support, attempt the stream and swap to video once opened; a JPEG preview or MJPEG fallback is available only if configured.",
+    "Remote (HIP) access uses the data/media channels: JPEG via <code>GET $REQUEST hip/.../snapshot</code> (chunked with <code>CHUNK $REQUEST $START_BYTE</code>), RTP via <code>GET $REQUEST hip/.../stream?stream=main|substream</code> returning an SDP, stopped with <code>GET $REQUEST STOP</code>.",
+    "Example command: <code>Garden/Pool/CAMERA/poolcam/TILT UP</code>."
+   ]
+  },
+  {
+   "id": "SYSTEM",
+   "name": "System",
+   "icon": "system",
+   "tagline": "the gateway/system resource itself - connection state and self-test",
+   "mandatory": "None - SYSTEM only standardizes the CONNECTION state.",
+   "optional": "TEST, which exercises another resource by a type-specific built-in rule.",
+   "argumentDefinitions": {
+    "ADDRESS": {
+     "type": "String",
+     "values": "Address to test, system defined",
+     "usedBy": [
+      {
+       "action": "TEST",
+       "level": "O"
+      }
+     ]
+    },
+    "TYPE": {
+     "type": "String",
+     "values": "One resource type provided by the system",
+     "usedBy": [
+      {
+       "action": "TEST",
+       "level": "O"
+      }
+     ]
+    },
+    "CONNECTION": {
+     "type": "Enum",
+     "values": "Offline, Connected, Connecting, Synchronizing, Online, Error",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    }
+   },
+   "commandsEventsQueries": [
+    {
+     "symbol": "TEST",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Tests a resource, given built-in per-type rules: DIMMER - SET LEVEL=100, sleep 1s, SET LEVEL=0. SHADE - SET LEVEL=0. AV renderer - Standby.",
+     "arguments": [
+      "ADDRESS",
+      "TYPE"
+     ]
+    },
+    {
+     "symbol": "STATE_UPDATE",
+     "kind": "evt",
+     "level": "O",
+     "description": "State update notification.",
+     "arguments": [
+      "CONNECTION"
+     ]
+    }
+   ],
+   "notes": [
+    "Example command: <code>Main/global/SYSTEM/Lamps/TEST?ADDRESS=a1&amp;TYPE=DIMMER</code>. Example event: <code>Main/global/SYSTEM/Lamps/STATE_UPDATE?CONNECTION=Online</code>."
+   ]
+  },
+  {
+   "id": "PROJECTOR",
+   "name": "Projector",
+   "icon": "projector",
+   "tagline": "on / off / preparing lifecycle for projectors",
+   "mandatory": "None outright - no command or the STATE attribute itself is marked mandatory. If STATE is reported via STATE_UPDATE, the On and Off values must be supported.",
+   "optional": "TURN_ON, STANDBY commands, the Preparing state and custom state values.",
+   "argumentDefinitions": {
+    "STATE": {
+     "type": "Enum",
+     "values": "On (M), Off (M), Preparing, and custom values (starting with _). Values On and Off are mandatory whenever STATE is reported; the attribute itself is not separately marked mandatory.",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    }
+   },
+   "commandsEventsQueries": [
+    {
+     "symbol": "TURN_ON",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Turns the projector on."
+    },
+    {
+     "symbol": "STANDBY",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Turns the projector off."
+    },
+    {
+     "symbol": "STATE_UPDATE",
+     "kind": "evt",
+     "level": "O",
+     "description": "State update notification.",
+     "arguments": [
+      "STATE"
+     ]
+    }
+   ],
+   "notes": [
+    "Example command: <code>Up/Bedroom/PROJECTOR/Rooftop/TURN_ON</code>. Example state updates: <code>Up/Bedroom/PROJECTOR/Rooftop/STATE_UPDATE?STATE=Preparing</code>, <code>Up/Bedroom/PROJECTOR/Rooftop/STATE_UPDATE?STATE=On</code>."
+   ]
+  },
+  {
+   "id": "DOOR_LOCK",
+   "name": "Door lock",
+   "icon": "doorlock",
+   "tagline": "deadbolt, keypad lock, or electric strike/buzzer - lock state, door position, who opened it",
+   "mandatory": "STATE_UPDATE must report LOCK_STATE. At least one actuation capability (Bolt and/or Strike) is expected, except for a read-only lock-state sensor.",
+   "optional": "LOCK/UNLOCK (Bolt), OPEN (Strike), DOOR_STATE (DoorPosition), ACCESS event (Access), LOCK_ALARM (Alarm), autoRelockTime (AutoRelock).",
+   "capabilities": [
+    {
+     "name": "Bolt",
+     "adds": "LOCK / UNLOCK - engage / disengage a persistent bolt",
+     "typicalDevice": "smart deadbolt"
+    },
+    {
+     "name": "Strike",
+     "adds": "OPEN - momentarily release the latch; relock is device-side",
+     "typicalDevice": "electric strike / buzzer"
+    },
+    {
+     "name": "DoorPosition",
+     "adds": "DOOR_STATE - physical door position, if a sensor is wired",
+     "typicalDevice": "lock with a door sensor"
+    },
+    {
+     "name": "Access",
+     "adds": "ACCESS event - who / how the door was opened",
+     "typicalDevice": "keypad / RFID / face readers"
+    },
+    {
+     "name": "Alarm",
+     "adds": "LOCK_ALARM state (none / jam / forced / ajar / wrong code / tamper)",
+     "typicalDevice": "deadbolts with jam/tamper detection"
+    },
+    {
+     "name": "AutoRelock",
+     "adds": "autoRelockTime config - driver re-locks this long after OPEN",
+     "typicalDevice": "locks with no self-relock"
+    }
+   ],
+   "configurationParameters": [
+    {
+     "name": "autoRelockTime",
+     "description": "Seconds the driver waits after OPEN/UNLOCK before re-locking, 0..86400 (0=disabled)",
+     "default": "0",
+     "capability": "AutoRelock"
+    }
+   ],
+   "argumentDefinitions": {
+    "LOCK_STATE": {
+     "type": "Enum",
+     "values": "LOCKED, UNLOCKED, JAMMED, UNKNOWN - JAMMED/UNKNOWN are observe-only, never the target of a LOCK/UNLOCK command",
+     "capability": "core",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "M"
+      }
+     ]
+    },
+    "DOOR_STATE": {
+     "type": "Enum",
+     "values": "CLOSED, OPEN, AJAR, FORCED, UNKNOWN",
+     "capability": "DoorPosition",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    },
+    "RESULT": {
+     "type": "Enum",
+     "values": "SUCCESS, FAILED, DENIED",
+     "capability": "Access",
+     "usedBy": [
+      {
+       "action": "ACCESS",
+       "level": "O"
+      }
+     ]
+    },
+    "METHOD": {
+     "type": "Enum",
+     "values": "PIN, RFID, FACE, FINGER, REMOTE, MANUAL, BLE, UNKNOWN, and custom values (starting with _)",
+     "capability": "Access",
+     "usedBy": [
+      {
+       "action": "ACCESS",
+       "level": "O"
+      }
+     ]
+    },
+    "USER": {
+     "type": "String",
+     "values": "Display name of the user, empty for anonymous",
+     "capability": "Access",
+     "usedBy": [
+      {
+       "action": "ACCESS",
+       "level": "O"
+      }
+     ]
+    },
+    "CREDENTIAL": {
+     "type": "String",
+     "values": "Non-secret credential id/index - never the raw PIN",
+     "capability": "Access",
+     "usedBy": [
+      {
+       "action": "ACCESS",
+       "level": "O"
+      }
+     ]
+    },
+    "TIME": {
+     "type": "String",
+     "values": "YYYY-MM-DD HH:MM:SS, timestamp from the device log",
+     "capability": "Access",
+     "usedBy": [
+      {
+       "action": "ACCESS",
+       "level": "O"
+      }
+     ]
+    },
+    "LOCK_ALARM": {
+     "type": "Enum",
+     "values": "NONE, JAMMED, FORCED, AJAR, WRONG_CODE, TAMPER",
+     "capability": "Alarm",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    },
+    "ONLINE": {
+     "type": "Boolean",
+     "capability": "Online",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    }
+   },
+   "commandsEventsQueries": [
+    {
+     "symbol": "LOCK",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Engage the bolt.",
+     "capability": "Bolt"
+    },
+    {
+     "symbol": "UNLOCK",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Disengage the bolt.",
+     "capability": "Bolt"
+    },
+    {
+     "symbol": "OPEN",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Momentarily release the latch/strike; the lock returns to LOCKED.",
+     "capability": "Strike"
+    },
+    {
+     "symbol": "ACCESS",
+     "kind": "evt",
+     "level": "O",
+     "description": "An access credential was used.",
+     "capability": "Access",
+     "arguments": [
+      "RESULT",
+      "METHOD",
+      "USER",
+      "CREDENTIAL",
+      "TIME"
+     ]
+    },
+    {
+     "symbol": "STATE_UPDATE",
+     "kind": "evt",
+     "level": "M",
+     "description": "State update notification.",
+     "capability": "core",
+     "arguments": [
+      "LOCK_STATE",
+      "DOOR_STATE",
+      "LOCK_ALARM",
+      "ONLINE"
+     ]
+    }
+   ],
+   "notes": [
+    "A door lock is not a BUTTON: it is a current/target state machine.",
+    "Typical compositions: an electric strike / buzzer declares Strike + Access (no Bolt); a smart deadbolt declares Bolt + Access + AutoRelock; a euro-cylinder with a separate latch declares Bolt + Strike.",
+    "The OPEN command (Strike) only names the verb - \"release the latch momentarily; the lock ends up LOCKED again\". Who performs the relock is a per-driver decision: many devices self-relock after their own unlock time (the Akuvox case - the driver schedules nothing), while others require the driver to re-assert LOCKED after a delay.",
+    "\"Who opened the door\" is the ACCESS event with structured arguments, fired once per access attempt - not flat state.",
+    "A door-position-only device (a magnetic contact, no lock) should keep using GPIO with class: door, or ALARM_SENSOR. DoorPosition is only for a lock that also senses its door.",
+    "A combined unit (a video door phone that also opens a relay) is modelled as a DOOR_LOCK resource and a DOORBELL resource on the same channel - not one fat resource. The RFID/PIN/face attribution lives on the lock's ACCESS event.",
+    "Lock / door / alarm vocabulary. LOCK_ALARM is a state holding the current abnormal condition (NONE when healthy): the driver latches the last-seen condition and clears it back to NONE once the condition resolves (or on the next normal operation), so it can be read back and rendered like any other state. LOCK_STATE and DOOR_STATE hold the persistent view of the ones that also have a lock / door position. The values mean: JAMMED - the lock mechanism stalled and could not reach a locked or unlocked position (obstruction, misalignment, dead battery). FORCED - the door was physically forced open while locked, without the lock being released (needs a door sensor). AJAR - the door is not fully closed / was left open. TAMPER - the device itself was attacked (enclosure opened, unit pried off the wall); has no persistent state. WRONG_CODE - too many invalid code entries.",
+    "Example commands: <code>Entrance/Front Door/DOOR_LOCK/Main/OPEN</code>, <code>Entrance/Front Door/DOOR_LOCK/Main/LOCK</code>, <code>Entrance/Front Door/DOOR_LOCK/Main/UNLOCK</code>. Example events: <code>Entrance/Front Door/DOOR_LOCK/Main/STATE_UPDATE?LOCK_STATE=UNLOCKED</code>, <code>Entrance/Front Door/DOOR_LOCK/Main/STATE_UPDATE?LOCK_ALARM=TAMPER</code>, <code>Entrance/Front Door/DOOR_LOCK/Main/ACCESS?RESULT=SUCCESS&amp;METHOD=PIN&amp;USER=Alice&amp;TIME=2026-06-12 10:30:00</code>."
+   ]
+  },
+  {
+   "id": "DOORBELL",
+   "name": "Doorbell",
+   "icon": "doorbell",
+   "tagline": "a ring - fire-and-forget event, never a state",
+   "mandatory": "Emit RING when a visitor presses the bell or a call starts.",
+   "optional": "ONLINE.",
+   "argumentDefinitions": {
+    "ONLINE": {
+     "type": "Boolean",
+     "capability": "Online",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    }
+   },
+   "commandsEventsQueries": [
+    {
+     "symbol": "RING",
+     "kind": "evt",
+     "level": "M",
+     "description": "A visitor pressed the bell, or an incoming call started. Takes no arguments.",
+     "capability": "core"
+    },
+    {
+     "symbol": "STATE_UPDATE",
+     "kind": "evt",
+     "level": "O",
+     "description": "State update notification.",
+     "capability": "core",
+     "arguments": [
+      "ONLINE"
+     ]
+    }
+   ],
+   "notes": [
+    "The ring is an event, never a state, and carries no arguments - its arrival is the timestamp.",
+    "Video is added by pairing with a CAMERA resource, not by folding stream fields into this SRT (matches HomeKit, Home Assistant and Matter composition patterns).",
+    "Two-way intercom (answer/hangup/dial) is intentionally not modelled - no major ecosystem puts call control on the doorbell abstraction. Vendor call control is exposed via driver-specific extension commands, e.g. Akuvox's <code>_HANGUP</code>.",
+    "Motion/person detection is not a DOORBELL concern - it is provided by the composed CAMERA resource's MOTION/PERSON states.",
+    "Example events: <code>Entrance/Front Door/DOORBELL/Gate/RING</code>, <code>Entrance/Front Door/DOORBELL/Gate/STATE_UPDATE?ONLINE=true</code>."
+   ]
+  }
+ ],
+ "capabilities": [
+  {
+   "id": "POWER",
+   "name": "Power",
+   "icon": "power",
+   "tagline": "track and control power status",
+   "mandatory": "Support TURN_ON and STANDBY.",
+   "optional": "REBOOT command, ONLINE state.",
+   "argumentDefinitions": {
+    "ONLINE": {
+     "type": "Boolean",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    }
+   },
+   "commandsEventsQueries": [
+    {
+     "symbol": "TURN_ON",
+     "kind": "cmd",
+     "level": "M",
+     "description": "Turn the resource on."
+    },
+    {
+     "symbol": "STANDBY",
+     "kind": "cmd",
+     "level": "M",
+     "description": "Put the resource in standby."
+    },
+    {
+     "symbol": "REBOOT",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Reboot the resource."
+    },
+    {
+     "symbol": "STATE_UPDATE",
+     "kind": "evt",
+     "level": "O",
+     "description": "State update notification.",
+     "arguments": [
+      "ONLINE"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "INPUT",
+   "name": "Input",
+   "icon": "input",
+   "tagline": "select and track the status of an input",
+   "mandatory": "Support SELECT_INPUT, an INPUT state, and the LIST_INPUTS query.",
+   "argumentDefinitions": {
+    "INPUT": {
+     "type": "String",
+     "values": "Input address, as returned by LIST_INPUTS",
+     "usedBy": [
+      {
+       "action": "SELECT_INPUT",
+       "level": "M"
+      },
+      {
+       "action": "STATE_UPDATE",
+       "level": "M"
+      }
+     ]
+    }
+   },
+   "commandsEventsQueries": [
+    {
+     "symbol": "SELECT_INPUT",
+     "kind": "cmd",
+     "level": "M",
+     "description": "Select an input by address.",
+     "arguments": [
+      "INPUT"
+     ]
+    },
+    {
+     "symbol": "LIST_INPUTS",
+     "kind": "qry",
+     "level": "M",
+     "description": "Returns {inputs: [{address, name, type, hidden, capabilities[], multiroomId?, multiroomTypes?, providerTypes?}]}. multiroomId/multiroomTypes only present if the input implements MULTIROOM; providerTypes only if it implements CONTENT."
+    },
+    {
+     "symbol": "STATE_UPDATE",
+     "kind": "evt",
+     "level": "M",
+     "description": "State update notification.",
+     "arguments": [
+      "INPUT"
+     ]
+    }
+   ],
+   "notes": [
+    "<p>LIST_INPUTS entry fields, as the BLI reads them:</p><table><tr><th>Field</th><th>Type</th><th>Meaning</th></tr><tr><td><code>address</code></td><td>String, required</td><td>Input address; the value SELECT_INPUT receives. Entries without a non-empty address are ignored.</td></tr><tr><td><code>name</code></td><td>String</td><td>Display name; defaults to the address.</td></tr><tr><td><code>type</code></td><td>String</td><td><code>internal</code>: the input is handled by this resource itself (internal source). Any other value (e.g. <code>external</code>) leaves the handler to the installer.</td></tr><tr><td><code>hidden</code></td><td>Boolean</td><td>Hide the input; only read when the input is first created.</td></tr><tr><td><code>capabilities</code></td><td>Array of strings</td><td>Capabilities of the content behind the input, e.g. PLAYER, CONTENT, MULTIROOM, PLAYQUEUE, CHANNEL, NAVIGATION, CUSTOM_COMMAND.</td></tr><tr><td><code>multiroomId</code></td><td>String</td><td>Multiroom id of this input (see MULTIROOM).</td></tr><tr><td><code>multiroomTypes</code></td><td>String</td><td>Comma-separated multiroom types, e.g. <code>beoLink</code>.</td></tr><tr><td><code>providerTypes</code></td><td>Array of strings</td><td>CONTENT provider types this input plays (see CONTENT).</td></tr></table>",
+    "Real example, as Mozart_internal.lua builds it for a B&amp;O product (input names and the product JID are illustrative; the per-input capabilities, providerTypes and the multiroomId form <code>&lt;input prefix&gt;:&lt;product JID&gt;</code> are what the driver emits): <code>{\"inputs\":[{\"address\":\"deezer\",\"name\":\"Deezer\",\"type\":\"internal\",\"hidden\":false,\"multiroomId\":\"deezer:2714.1200298.28145780@products.bang-olufsen.com\",\"multiroomTypes\":\"beoLink\",\"capabilities\":[\"PLAYER\",\"CONTENT\",\"MULTIROOM\",\"PLAYQUEUE\"],\"providerTypes\":[\"uri\",\"deezer\",\"dlna\",\"tidal\",\"upnp:contentDirectory\"]},{\"address\":\"netRadio\",\"name\":\"Radio\",\"type\":\"internal\",\"hidden\":false,\"multiroomId\":\"radio:2714.1200298.28145780@products.bang-olufsen.com\",\"multiroomTypes\":\"beoLink\",\"capabilities\":[\"PLAYER\",\"CONTENT\",\"MULTIROOM\"],\"providerTypes\":[\"beoCloud:netRadio\"]},{\"address\":\"lineIn\",\"name\":\"Line-In\",\"type\":\"internal\",\"hidden\":false,\"multiroomId\":\"linein:2714.1200298.28145780@products.bang-olufsen.com\",\"multiroomTypes\":\"beoLink\",\"capabilities\":[\"PLAYER\",\"MULTIROOM\",\"NAVIGATION\",\"CUSTOM_COMMAND\"]},{\"address\":\"tv://hdmi_1\",\"name\":\"HDMI 1\",\"type\":\"internal\",\"hidden\":false,\"multiroomId\":\"tv:2714.1200298.28145780@products.bang-olufsen.com\",\"multiroomTypes\":\"beoLink\",\"capabilities\":[\"PLAYER\",\"MULTIROOM\",\"CHANNEL\",\"NAVIGATION\",\"CUSTOM_COMMAND\"]}]}</code>"
+   ],
+   "optional": "None documented beyond the mandatory set above."
+  },
+  {
+   "id": "VOLUME",
+   "name": "Volume",
+   "icon": "volume",
+   "tagline": "control volume steps, optionally track/control volume absolutely",
+   "mandatory": "Support VOLUME_UP and VOLUME_DOWN.",
+   "optional": "SET_VOLUME and SET_MUTE commands, VOLUME and MUTE states.",
+   "argumentDefinitions": {
+    "VOLUME": {
+     "type": "Integer",
+     "values": "0..100",
+     "usedBy": [
+      {
+       "action": "SET_VOLUME",
+       "level": "O"
+      },
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    },
+    "MUTE": {
+     "type": "Boolean",
+     "usedBy": [
+      {
+       "action": "SET_MUTE",
+       "level": "O"
+      },
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    }
+   },
+   "commandsEventsQueries": [
+    {
+     "symbol": "VOLUME_UP",
+     "kind": "cmd",
+     "level": "M",
+     "description": "Step volume up."
+    },
+    {
+     "symbol": "VOLUME_DOWN",
+     "kind": "cmd",
+     "level": "M",
+     "description": "Step volume down."
+    },
+    {
+     "symbol": "SET_VOLUME",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Set absolute volume.",
+     "arguments": [
+      "VOLUME"
+     ]
+    },
+    {
+     "symbol": "SET_MUTE",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Set mute state.",
+     "arguments": [
+      "MUTE"
+     ]
+    },
+    {
+     "symbol": "STATE_UPDATE",
+     "kind": "evt",
+     "level": "O",
+     "description": "State update notification.",
+     "arguments": [
+      "VOLUME",
+      "MUTE"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "NAVIGATION",
+   "name": "Navigation",
+   "icon": "navigation",
+   "tagline": "navigate through the screen via menus",
+   "mandatory": "Support UP, DOWN, LEFT, RIGHT, ENTER, and at least one of RETURN or EXIT.",
+   "optional": "The other of RETURN/EXIT; the colour keys RED, GREEN, YELLOW, BLUE.",
+   "argumentDefinitions": {},
+   "commandsEventsQueries": [
+    {
+     "symbol": "UP",
+     "kind": "cmd",
+     "level": "M",
+     "description": "Send the UP navigation key."
+    },
+    {
+     "symbol": "DOWN",
+     "kind": "cmd",
+     "level": "M",
+     "description": "Send the DOWN navigation key."
+    },
+    {
+     "symbol": "LEFT",
+     "kind": "cmd",
+     "level": "M",
+     "description": "Send the LEFT navigation key."
+    },
+    {
+     "symbol": "RIGHT",
+     "kind": "cmd",
+     "level": "M",
+     "description": "Send the RIGHT navigation key."
+    },
+    {
+     "symbol": "ENTER",
+     "kind": "cmd",
+     "level": "M",
+     "description": "Send the ENTER navigation key."
+    },
+    {
+     "symbol": "RETURN",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Send the RETURN (back) key. At least one of RETURN and EXIT is required."
+    },
+    {
+     "symbol": "EXIT",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Send the EXIT key. At least one of RETURN and EXIT is required."
+    },
+    {
+     "symbol": "RED",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Send the RED navigation key."
+    },
+    {
+     "symbol": "GREEN",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Send the GREEN navigation key."
+    },
+    {
+     "symbol": "YELLOW",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Send the YELLOW navigation key."
+    },
+    {
+     "symbol": "BLUE",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Send the BLUE navigation key."
+    }
+   ],
+   "notes": [
+    "RETURN is the back key: Mozart_internal.lua sends it to the product as the remote key <code>Back</code>, and EXIT as <code>Exit</code>. There is no BACK symbol. A NAVIGATION resource must offer at least one of the two so a menu can be left."
+   ]
+  },
+  {
+   "id": "PLAYER",
+   "name": "Player",
+   "icon": "player",
+   "tagline": "playback tracking and control",
+   "mandatory": "Support PLAY, PAUSE, STOP, NEXT, PREV, and the NOW_PLAYING state.",
+   "optional": "SEEK, SET_MODE (tentative), WIND, REWIND commands; NOW_PLAYING_DETAILS, NOW_PLAYING_ART, MODE (tentative), STATE states.",
+   "argumentDefinitions": {
+    "NOW_PLAYING": {
+     "type": "String",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "M"
+      }
+     ]
+    },
+    "NOW_PLAYING_DETAILS": {
+     "type": "String",
+     "values": "key1:val1;key2:value2;... -- within keys/values (and in NOW_PLAYING itself), : is %3A, & is %26, = is %3D, ; is %3B. Keys used by Mozart_internal.lua: album, artist, station, genre",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    },
+    "NOW_PLAYING_ART": {
+     "type": "String",
+     "values": "URL of an image associated with the playing content",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    },
+    "MODE": {
+     "type": "String",
+     "values": "One of Random/Loop... -- marked in the source spec as still under discussion",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      },
+      {
+       "action": "SET_MODE",
+       "level": "O"
+      }
+     ]
+    },
+    "STATE": {
+     "type": "Enum",
+     "values": "Play, Pause, Stop, None",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    },
+    "POSITION": {
+     "type": "String",
+     "values": "Time formatted h:mm:ss",
+     "usedBy": [
+      {
+       "action": "SEEK",
+       "level": "O"
+      }
+     ]
+    }
+   },
+   "commandsEventsQueries": [
+    {
+     "symbol": "PLAY",
+     "kind": "cmd",
+     "level": "M",
+     "description": "Start/resume playback."
+    },
+    {
+     "symbol": "PAUSE",
+     "kind": "cmd",
+     "level": "M",
+     "description": "Pause playback."
+    },
+    {
+     "symbol": "STOP",
+     "kind": "cmd",
+     "level": "M",
+     "description": "Stop playback."
+    },
+    {
+     "symbol": "NEXT",
+     "kind": "cmd",
+     "level": "M",
+     "description": "Skip to next track."
+    },
+    {
+     "symbol": "PREV",
+     "kind": "cmd",
+     "level": "M",
+     "description": "Skip to previous track."
+    },
+    {
+     "symbol": "SEEK",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Seek to a position.",
+     "arguments": [
+      "POSITION"
+     ]
+    },
+    {
+     "symbol": "SET_MODE",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Set playback mode (tentative, under discussion).",
+     "arguments": [
+      "MODE"
+     ]
+    },
+    {
+     "symbol": "WIND",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Fast-forward."
+    },
+    {
+     "symbol": "REWIND",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Rewind."
+    },
+    {
+     "symbol": "STATE_UPDATE",
+     "kind": "evt",
+     "level": "M",
+     "description": "State update notification.",
+     "arguments": [
+      "NOW_PLAYING",
+      "NOW_PLAYING_DETAILS",
+      "NOW_PLAYING_ART",
+      "MODE",
+      "STATE"
+     ]
+    }
+   ],
+   "notes": [
+    "MODE and SET_MODE are marked O (optional) here as a judgment call: the source spec does not mark them (optional) the way it does e.g. SEEK or WIND - it instead flags them '[NOTE: Will be discussed, probably for v33]'. Under this file's own unmarked-is-mandatory convention they would read as mandatory, but a feature the source itself calls still under discussion is treated as optional/tentative instead.",
+    "The source spec flags SEEK's own POSITION argument with an open question of its own, reproduced here as-is: '[NOTE: play time as status???]' - it is not resolved one way or the other in the source."
+   ]
+  },
+  {
+   "id": "CHANNEL",
+   "name": "Channel",
+   "icon": "channel",
+   "tagline": "channel step, optionally direct channel tracking/selection",
+   "mandatory": "Support CHANNEL_UP, CHANNEL_DOWN and SEND_DIGIT.",
+   "optional": "SELECT_CHANNEL command, CURRENT_CHANNEL state, LIST_CHANNELS query.",
+   "argumentDefinitions": {
+    "CURRENT_CHANNEL": {
+     "type": "String",
+     "values": "Channel address",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    },
+    "DIGIT": {
+     "type": "Integer",
+     "values": "0..9",
+     "usedBy": [
+      {
+       "action": "SEND_DIGIT",
+       "level": "M"
+      }
+     ]
+    },
+    "CHANNEL": {
+     "type": "String",
+     "values": "Channel address",
+     "usedBy": [
+      {
+       "action": "SELECT_CHANNEL",
+       "level": "O"
+      }
+     ]
+    }
+   },
+   "commandsEventsQueries": [
+    {
+     "symbol": "CHANNEL_UP",
+     "kind": "cmd",
+     "level": "M",
+     "description": "Step channel up."
+    },
+    {
+     "symbol": "CHANNEL_DOWN",
+     "kind": "cmd",
+     "level": "M",
+     "description": "Step channel down."
+    },
+    {
+     "symbol": "SEND_DIGIT",
+     "kind": "cmd",
+     "level": "M",
+     "description": "Send a channel digit.",
+     "arguments": [
+      "DIGIT"
+     ]
+    },
+    {
+     "symbol": "SELECT_CHANNEL",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Select a channel directly by address.",
+     "arguments": [
+      "CHANNEL"
+     ]
+    },
+    {
+     "symbol": "LIST_CHANNELS",
+     "kind": "qry",
+     "level": "O",
+     "description": "Returns {channels: [{name, icon, address}]}."
+    },
+    {
+     "symbol": "STATE_UPDATE",
+     "kind": "evt",
+     "level": "O",
+     "description": "State update notification.",
+     "arguments": [
+      "CURRENT_CHANNEL"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "CONTENT",
+   "name": "Content",
+   "icon": "content",
+   "tagline": "select specific content to reproduce, by content id and provider type",
+   "mandatory": "Support SET_CONTENT_ID and the CONTENT_ID state.",
+   "optional": "SET_CONTENT command, LIST_PROVIDER_TYPES query, PROVIDER_TYPE state.",
+   "argumentDefinitions": {
+    "ID": {
+     "type": "String",
+     "values": "Id of the content, in the format of its PROVIDER_TYPE",
+     "usedBy": [
+      {
+       "action": "SET_CONTENT_ID",
+       "level": "M"
+      },
+      {
+       "action": "SET_CONTENT",
+       "level": "O"
+      }
+     ]
+    },
+    "CONTENT_ID": {
+     "type": "String",
+     "values": "Id of the content being played, empty when unknown",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "M"
+      }
+     ]
+    },
+    "PROVIDER_TYPE": {
+     "type": "Enum",
+     "values": "Well-known constant, each with its own content-id format: beoCloud:netRadio (B&O net radio, a station id), uri (generic URI content, a URL), dlna (UPnP/DLNA content, a URL), deezer (a Deezer id), tidal (a Tidal id), upnp:contentDirectory (content from an UPnP/DLNA content directory, $CONTENT-ID@$CONTENT-DIRECTORY-URL -- see notes), avContentServer (content of the BLI AV content server, a content-server id). Also defined: tuneIn (a TuneIn id), kh:contentServer (a Khimo Cloud content server file URL or tag -- see notes).",
+     "usedBy": [
+      {
+       "action": "SET_CONTENT_ID",
+       "level": "M"
+      },
+      {
+       "action": "SET_CONTENT",
+       "level": "O"
+      },
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      }
+     ]
+    },
+    "TYPE": {
+     "type": "String",
+     "usedBy": [
+      {
+       "action": "SET_CONTENT",
+       "level": "O"
+      }
+     ]
+    },
+    "ART": {
+     "type": "String",
+     "values": "URL",
+     "usedBy": [
+      {
+       "action": "SET_CONTENT",
+       "level": "O"
+      }
+     ]
+    },
+    "DETAILS": {
+     "type": "String",
+     "values": "Content details, formatted like PLAYER's NOW_PLAYING_DETAILS",
+     "usedBy": [
+      {
+       "action": "SET_CONTENT",
+       "level": "O"
+      }
+     ]
+    }
+   },
+   "commandsEventsQueries": [
+    {
+     "symbol": "SET_CONTENT_ID",
+     "kind": "cmd",
+     "level": "M",
+     "description": "Select content by id and provider type.",
+     "arguments": [
+      "ID",
+      "PROVIDER_TYPE"
+     ]
+    },
+    {
+     "symbol": "SET_CONTENT",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Select content with full metadata.",
+     "arguments": [
+      "ID",
+      "PROVIDER_TYPE",
+      "TYPE",
+      "ART",
+      "DETAILS"
+     ]
+    },
+    {
+     "symbol": "LIST_PROVIDER_TYPES",
+     "kind": "qry",
+     "level": "O",
+     "description": "Returns {providerTypes: [\"<provider type>\", ...]}, the supported provider type constants as plain strings."
+    },
+    {
+     "symbol": "STATE_UPDATE",
+     "kind": "evt",
+     "level": "M",
+     "description": "State update notification.",
+     "arguments": [
+      "CONTENT_ID",
+      "PROVIDER_TYPE"
+     ]
+    }
+   ],
+   "notes": [
+    "The provider types a RENDERER can play are published per input, in the providerTypes array of each CONTENT input returned by LIST_INPUTS (see INPUT). The BLI calls LIST_PROVIDER_TYPES only on a resource that declares the CONTENT capability and the query.",
+    "Mozart_internal.lua (the RENDERER reference driver) accepts SET_CONTENT_ID with PROVIDER_TYPE one of beoCloud:netRadio, uri, dlna, deezer, upnp:contentDirectory, avContentServer, and publishes providerTypes [uri, deezer, dlna, tidal, upnp:contentDirectory] on its streaming inputs and [beoCloud:netRadio] on its net radio input.",
+    "upnp:contentDirectory: the id is $CONTENT-ID@$CONTENT-DIRECTORY-URL -- used when a UPnP media renderer needs SetAVTransportURI metadata from a Content Directory rather than the bare URI. Final implementation should: parse the id into $CONTENT-ID and $CONTENT-DIRECTORY-URL; browse the final Content Directory for the data and metadata for the desired content; perform SetAVTransportURI on the source, providing the correct CurrentURI and CurrentURIMetaData parameters.",
+    "kh:contentServer: the id is $CONTENT-TYPE:$FILE-TYPE@$CONTENT-ID, where CONTENT-TYPE is file or tag, FILE-TYPE is audio or video, and CONTENT-ID is either a content tag (for tag) or a file URL (for file). Examples: tag:video@hollywood (a \"hollywood\" tagged video), file:audio@192.0.2.147/content/1.2.3.audio (a direct URL for an audio file). Final implementation should: parse the id into its components; get the final file URL (e.g. \"the first video tagged as hollywood\"); signal that content was selected, involving the device and the URL."
+   ]
+  },
+  {
+   "id": "PLAYQUEUE",
+   "name": "Playqueue",
+   "icon": "playqueue",
+   "tagline": "manage a queue of items the resource can play (e.g. Deezer or UPnP tracks)",
+   "mandatory": "Support ADD_ITEM, REMOVE_ITEM, MOVE_ITEM, SET_INDEX, CLEAR, LIST_PLAYQUEUE_ITEMS, and the PLAYQUEUE_INDEX/PLAYQUEUE_VERSION states.",
+   "optional": "SET_SHUFFLE, SET_REPEAT commands; SHUFFLE, REPEAT states.",
+   "argumentDefinitions": {
+    "PLAYQUEUE_INDEX": {
+     "type": "Integer",
+     "values": "0-based position of the playing item; -1 when unknown or past the end of the queue",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "M"
+      }
+     ]
+    },
+    "PLAYQUEUE_VERSION": {
+     "type": "String",
+     "values": "Opaque version; changes whenever the queue contents change",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "M"
+      }
+     ]
+    },
+    "REPEAT": {
+     "type": "Enum",
+     "values": "None, Current (repeat the current item), All",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      },
+      {
+       "action": "SET_REPEAT",
+       "level": "O"
+      }
+     ]
+    },
+    "SHUFFLE": {
+     "type": "Boolean",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "O"
+      },
+      {
+       "action": "SET_SHUFFLE",
+       "level": "O"
+      }
+     ]
+    },
+    "ID": {
+     "type": "String",
+     "values": "Id of content to add",
+     "usedBy": [
+      {
+       "action": "ADD_ITEM",
+       "level": "M"
+      }
+     ]
+    },
+    "PROVIDER_TYPE": {
+     "type": "String",
+     "values": "See the CONTENT capability",
+     "usedBy": [
+      {
+       "action": "ADD_ITEM",
+       "level": "M"
+      }
+     ]
+    },
+    "TYPE": {
+     "type": "Enum",
+     "values": "track, playlist, album",
+     "usedBy": [
+      {
+       "action": "ADD_ITEM",
+       "level": "M"
+      }
+     ]
+    },
+    "PLAY_NOW": {
+     "type": "Boolean",
+     "usedBy": [
+      {
+       "action": "ADD_ITEM",
+       "level": "M"
+      }
+     ]
+    },
+    "ART": {
+     "type": "String",
+     "values": "URL",
+     "usedBy": [
+      {
+       "action": "ADD_ITEM",
+       "level": "M"
+      }
+     ]
+    },
+    "DETAILS": {
+     "type": "String",
+     "values": "Content details, formatted like PLAYER's NOW_PLAYING_DETAILS",
+     "usedBy": [
+      {
+       "action": "ADD_ITEM",
+       "level": "M"
+      }
+     ]
+    },
+    "INDEX": {
+     "type": "Integer",
+     "values": "0-based playqueue position",
+     "usedBy": [
+      {
+       "action": "REMOVE_ITEM",
+       "level": "M"
+      },
+      {
+       "action": "SET_INDEX",
+       "level": "M"
+      }
+     ]
+    },
+    "FROM": {
+     "type": "Integer",
+     "values": "0-based playqueue position",
+     "usedBy": [
+      {
+       "action": "MOVE_ITEM",
+       "level": "M"
+      }
+     ]
+    },
+    "TO": {
+     "type": "Integer",
+     "values": "0-based playqueue position",
+     "usedBy": [
+      {
+       "action": "MOVE_ITEM",
+       "level": "M"
+      }
+     ]
+    },
+    "OFFSET": {
+     "type": "Integer",
+     "values": "Position of the first item to retrieve, default 0",
+     "usedBy": [
+      {
+       "action": "LIST_PLAYQUEUE_ITEMS",
+       "level": "O"
+      }
+     ]
+    },
+    "COUNT": {
+     "type": "Integer",
+     "values": "Number of items to retrieve, default all remaining",
+     "usedBy": [
+      {
+       "action": "LIST_PLAYQUEUE_ITEMS",
+       "level": "O"
+      }
+     ]
+    }
+   },
+   "commandsEventsQueries": [
+    {
+     "symbol": "ADD_ITEM",
+     "kind": "cmd",
+     "level": "M",
+     "description": "Add an item to the playqueue.",
+     "arguments": [
+      "ID",
+      "PROVIDER_TYPE",
+      "PLAY_NOW",
+      "TYPE",
+      "ART",
+      "DETAILS"
+     ]
+    },
+    {
+     "symbol": "REMOVE_ITEM",
+     "kind": "cmd",
+     "level": "M",
+     "description": "Remove an item by index.",
+     "arguments": [
+      "INDEX"
+     ]
+    },
+    {
+     "symbol": "MOVE_ITEM",
+     "kind": "cmd",
+     "level": "M",
+     "description": "Move an item from one position to another.",
+     "arguments": [
+      "FROM",
+      "TO"
+     ]
+    },
+    {
+     "symbol": "SET_INDEX",
+     "kind": "cmd",
+     "level": "M",
+     "description": "Set the current playqueue position.",
+     "arguments": [
+      "INDEX"
+     ]
+    },
+    {
+     "symbol": "CLEAR",
+     "kind": "cmd",
+     "level": "M",
+     "description": "Clear the playqueue."
+    },
+    {
+     "symbol": "SET_SHUFFLE",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Set shuffle on/off.",
+     "arguments": [
+      "SHUFFLE"
+     ]
+    },
+    {
+     "symbol": "SET_REPEAT",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Set repeat mode.",
+     "arguments": [
+      "REPEAT"
+     ]
+    },
+    {
+     "symbol": "LIST_PLAYQUEUE_ITEMS",
+     "kind": "qry",
+     "level": "M",
+     "description": "Returns {version, total, offset, items: [{type, providerType, id, name?, art?, duration?, album?, artist?}]}, in playqueue order. Item type is one of track, album, playlist.",
+     "arguments": [
+      "OFFSET",
+      "COUNT"
+     ]
+    },
+    {
+     "symbol": "STATE_UPDATE",
+     "kind": "evt",
+     "level": "M",
+     "description": "State update notification.",
+     "arguments": [
+      "PLAYQUEUE_INDEX",
+      "PLAYQUEUE_VERSION",
+      "REPEAT",
+      "SHUFFLE"
+     ]
+    }
+   ],
+   "notes": [
+    "Every resource that implements PLAYQUEUE must also implement CONTENT, which defines the content types that can be enqueued.",
+    "Real LIST_PLAYQUEUE_ITEMS answer, as Mozart_internal.lua builds it (titles and ids illustrative; Mozart returns every item as type track, providerType is the product source it plays from, id the product's queue id, and it sends no duration): <code>{\"version\":\"7\",\"total\":2,\"offset\":0,\"items\":[{\"type\":\"track\",\"providerType\":\"deezer\",\"id\":\"3c9a0d7e\",\"name\":\"Hey Jude\",\"album\":\"1\",\"artist\":\"The Beatles\",\"art\":\"https://example.com/cover-1000x1000.jpg\"},{\"type\":\"track\",\"providerType\":\"deezer\",\"id\":\"7f21b4c2\",\"name\":\"Let It Be\",\"album\":\"1\",\"artist\":\"The Beatles\"}]}</code>"
+   ]
+  },
+  {
+   "id": "MULTIROOM",
+   "name": "Multiroom",
+   "icon": "multiroom",
+   "tagline": "link resources so they share the same experience",
+   "mandatory": "Support LINK, UNLINK, the MULTIROOM_ORIGIN/MULTIROOM_TYPE states, and the multiroomId/multiroomTypes configuration parameters.",
+   "optional": "JOIN, EXPAND commands; LINK_RESULT event.",
+   "configurationParameters": [
+    {
+     "name": "multiroomId",
+     "description": "Opaque id string, not editable, unique to this resource (for beoLink, the product JID, e.g. 2714.1200298.28145780@products.bang-olufsen.com). Required, together with multiroomTypes, for the resource to be offered as a LINK/EXPAND target."
+    },
+    {
+     "name": "multiroomTypes",
+     "description": "Comma-separated list of multiroom type strings, not editable (e.g. beoLink)"
+    }
+   ],
+   "argumentDefinitions": {
+    "MULTIROOM_ORIGIN": {
+     "type": "String",
+     "values": "Opaque string, states the origin of the experience; empty when not playing. For beoLink: $SOURCE-PREFIX:$JID of the product playing its own source, or the leader JID when following another product.",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "M"
+      }
+     ]
+    },
+    "MULTIROOM_TYPE": {
+     "type": "Enum",
+     "values": "States the link type of the experience. Well-known type: beoLink (B&O AV renderer and RENDERER resources).",
+     "usedBy": [
+      {
+       "action": "STATE_UPDATE",
+       "level": "M",
+       "values": "Empty when not linked, else a multiroom type (e.g. beoLink)"
+      },
+      {
+       "action": "LINK",
+       "level": "M"
+      },
+      {
+       "action": "EXPAND",
+       "level": "O"
+      },
+      {
+       "action": "LINK_RESULT",
+       "level": "O"
+      }
+     ]
+    },
+    "MULTIROOM_ID": {
+     "type": "String",
+     "values": "Opaque id: a multiroomId published by the target resource or one of its inputs (for beoLink, $SOURCE-PREFIX:$JID to join that source, or a bare product JID)",
+     "usedBy": [
+      {
+       "action": "LINK",
+       "level": "M"
+      },
+      {
+       "action": "EXPAND",
+       "level": "O"
+      },
+      {
+       "action": "LINK_RESULT",
+       "level": "O"
+      }
+     ]
+    },
+    "SUCCESS": {
+     "type": "Boolean",
+     "usedBy": [
+      {
+       "action": "LINK_RESULT",
+       "level": "O"
+      }
+     ]
+    },
+    "MESSAGE": {
+     "type": "String",
+     "values": "Human-readable result, e.g. Link established",
+     "usedBy": [
+      {
+       "action": "LINK_RESULT",
+       "level": "O"
+      }
+     ]
+    }
+   },
+   "commandsEventsQueries": [
+    {
+     "symbol": "LINK",
+     "kind": "cmd",
+     "level": "M",
+     "description": "Link to another resource's experience.",
+     "arguments": [
+      "MULTIROOM_ID",
+      "MULTIROOM_TYPE"
+     ]
+    },
+    {
+     "symbol": "UNLINK",
+     "kind": "cmd",
+     "level": "M",
+     "description": "Unlink from the current experience."
+    },
+    {
+     "symbol": "JOIN",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Join a playing experience without specifying which one."
+    },
+    {
+     "symbol": "EXPAND",
+     "kind": "cmd",
+     "level": "O",
+     "description": "Expand a playing experience to include this resource.",
+     "arguments": [
+      "MULTIROOM_ID",
+      "MULTIROOM_TYPE"
+     ]
+    },
+    {
+     "symbol": "LINK_RESULT",
+     "kind": "evt",
+     "level": "O",
+     "description": "Signals whether a LINK command succeeded, with a descriptive message.",
+     "arguments": [
+      "MULTIROOM_ID",
+      "MULTIROOM_TYPE",
+      "SUCCESS",
+      "MESSAGE"
+     ]
+    },
+    {
+     "symbol": "STATE_UPDATE",
+     "kind": "evt",
+     "level": "M",
+     "description": "State update notification.",
+     "arguments": [
+      "MULTIROOM_ORIGIN",
+      "MULTIROOM_TYPE"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "APPLICATION",
+   "name": "Application",
+   "icon": "application",
+   "tagline": "launch external applications (e.g. Netflix)",
+   "mandatory": "Support LAUNCH and the LIST_APPLICATIONS query.",
+   "argumentDefinitions": {
+    "APPLICATION": {
+     "type": "String",
+     "values": "Application address, as returned by LIST_APPLICATIONS",
+     "usedBy": [
+      {
+       "action": "LAUNCH",
+       "level": "M"
+      }
+     ]
+    }
+   },
+   "commandsEventsQueries": [
+    {
+     "symbol": "LAUNCH",
+     "kind": "cmd",
+     "level": "M",
+     "description": "Launch an application.",
+     "arguments": [
+      "APPLICATION"
+     ]
+    },
+    {
+     "symbol": "LIST_APPLICATIONS",
+     "kind": "qry",
+     "level": "M",
+     "description": "Returns {applications: [{name, icon, address}]}. address is required (entries without it are ignored) and is the value LAUNCH receives; name defaults to address."
+    }
+   ],
+   "optional": "None documented beyond the mandatory set above."
+  },
+  {
+   "id": "CUSTOM_COMMAND",
+   "name": "Custom command",
+   "icon": "customcommand",
+   "tagline": "execute device-specific commands (e.g. set screen mode)",
+   "mandatory": "Support CUSTOM_COMMAND and the LIST_CUSTOM_COMMANDS query.",
+   "argumentDefinitions": {
+    "COMMAND": {
+     "type": "String",
+     "usedBy": [
+      {
+       "action": "CUSTOM_COMMAND",
+       "level": "M"
+      }
+     ]
+    }
+   },
+   "commandsEventsQueries": [
+    {
+     "symbol": "CUSTOM_COMMAND",
+     "kind": "cmd",
+     "level": "M",
+     "description": "Execute a device-specific command.",
+     "arguments": [
+      "COMMAND"
+     ]
+    },
+    {
+     "symbol": "LIST_CUSTOM_COMMANDS",
+     "kind": "qry",
+     "level": "M",
+     "description": "Returns {customCommands: [\"<command name>\", ...]}, the supported custom command names as plain strings; each is a valid CUSTOM_COMMAND value."
+    }
+   ],
+   "notes": [
+    "Real example (Mozart_internal.lua, which names its commands after the product's listening positions, speaker groups and sound modes; the labels are illustrative): <code>{\"customCommands\":[\"Listening position: Sofa\",\"Speaker group: Movie\",\"Sound mode: Music\"]}</code>"
+   ],
+   "optional": "None documented beyond the mandatory set above."
+  },
+  {
+   "id": "HOME_SCENE",
+   "name": "Home scene",
+   "icon": "homescene",
+   "tagline": "present different home scenes for the device to control (Bang & Olufsen products only)",
+   "mandatory": "Support HOME_SCENE_FIRED, HOME_SCENE_KEY_PRESSED and HOME_SCENE_KEY_RELEASED events.",
+   "configurationParameters": [
+    {
+     "name": "homeScenesAutomatic",
+     "description": "Boolean; whether the home scenes are automatically generated",
+     "default": "true (Mozart_internal.lua)"
+    },
+    {
+     "name": "homeScenesConfiguration",
+     "description": "Transient JSON string with the home scene configuration the resource needs; structure varies by resource type"
+    }
+   ],
+   "argumentDefinitions": {
+    "SCENE": {
+     "type": "String",
+     "values": "Scene identifier",
+     "usedBy": [
+      {
+       "action": "HOME_SCENE_FIRED",
+       "level": "M"
+      },
+      {
+       "action": "HOME_SCENE_KEY_PRESSED",
+       "level": "M"
+      },
+      {
+       "action": "HOME_SCENE_KEY_RELEASED",
+       "level": "M"
+      }
+     ]
+    },
+    "KEY": {
+     "type": "Enum",
+     "values": "StepUp, StepDown, Play, Stop, Wind, Rewind, Digit0..Digit9, Select, Up, Down, Left, Right, Red, Yellow, Green, Blue, Function1..Function40",
+     "usedBy": [
+      {
+       "action": "HOME_SCENE_KEY_PRESSED",
+       "level": "M"
+      },
+      {
+       "action": "HOME_SCENE_KEY_RELEASED",
+       "level": "M"
+      }
+     ]
+    }
+   },
+   "commandsEventsQueries": [
+    {
+     "symbol": "HOME_SCENE_FIRED",
+     "kind": "evt",
+     "level": "M",
+     "description": "A home scene was fired.",
+     "arguments": [
+      "SCENE"
+     ]
+    },
+    {
+     "symbol": "HOME_SCENE_KEY_PRESSED",
+     "kind": "evt",
+     "level": "M",
+     "description": "A key within a home scene was pressed.",
+     "arguments": [
+      "SCENE",
+      "KEY"
+     ]
+    },
+    {
+     "symbol": "HOME_SCENE_KEY_RELEASED",
+     "kind": "evt",
+     "level": "M",
+     "description": "A key within a home scene was released.",
+     "arguments": [
+      "SCENE",
+      "KEY"
+     ]
+    }
+   ],
+   "notes": [
+    "HOME_SCENE is a standard capability reserved for Bang &amp; Olufsen products: it drives the Home Control scene lists shown on the B&amp;O remote, and is only meant to be implemented by drivers for B&amp;O products.",
+    "Home scenes come in presentation order.",
+    "The BLI updates homeScenesConfiguration whenever the renderer is synchronized. If homeScenesAutomatic is true, the full configuration is rebuilt.",
+    "For a RENDERER the configuration holds at most 4 scene lists (<code>menus</code>, each with a <code>name</code> and a <code>presetButton</code>) of at most 20 entries each; an AV renderer uses <code>list</code>/<code>friendlyName</code>/<code>myButton</code> instead. Home scenes are currently behind the BLI experimental feature <code>ENABLE_HOME_SCENES</code>."
+   ],
+   "optional": "None documented beyond the mandatory set above."
+  },
+  {
+   "id": "KEYBOARD",
+   "name": "Keyboard",
+   "icon": "customcommand",
+   "tagline": "send text to the device, e.g. into a search field on a TV",
+   "mandatory": "Support SEND_TEXT.",
+   "optional": "None documented beyond the mandatory set above.",
+   "argumentDefinitions": {
+    "TEXT": {
+     "type": "String",
+     "values": "The text to send",
+     "usedBy": [
+      {
+       "action": "SEND_TEXT",
+       "level": "M"
+      }
+     ]
+    }
+   },
+   "commandsEventsQueries": [
+    {
+     "symbol": "SEND_TEXT",
+     "kind": "cmd",
+     "level": "M",
+     "description": "Send a text string to the device's current text input.",
+     "arguments": [
+      "TEXT"
+     ]
+    }
+   ]
+  }
+ ],
+ "resourceTypes": [
+  {
+   "id": "RENDERER",
+   "name": "RENDERER",
+   "tagline": "renders content from different sources (e.g. a TV or a SPEAKER)",
+   "mandatoryCapabilities": [
+    "POWER",
+    "INPUT",
+    "VOLUME"
+   ],
+   "optionalCapabilities": [
+    "CHANNEL",
+    "PLAYER",
+    "CONTENT",
+    "APPLICATION",
+    "NAVIGATION",
+    "CUSTOM_COMMAND",
+    "PLAYQUEUE",
+    "MULTIROOM",
+    "HOME_SCENE",
+    "KEYBOARD"
+   ],
+   "configurationParameters": [
+    {
+     "name": "icon",
+     "description": "Product icon, a string constant; UIs must at least support GENERIC_AUDIO and GENERIC_VIDEO"
+    },
+    {
+     "name": "contentProviderTypes",
+     "description": "Only with the CONTENT_PROVIDER capability: comma-separated provider types this RENDERER can browse and search for (e.g. deezer,dlna,beoCloud:netRadio,tidal), not editable"
+    }
+   ],
+   "notes": [
+    "CHANNEL is only expected for internal sources.",
+    "HOME_SCENE is only meant for Bang &amp; Olufsen products (see the HOME_SCENE capability).",
+    "A RENDERER may also declare the CONTENT_PROVIDER capability (Mozart_internal.lua does): it then answers the CONTENT_PROVIDER queries (see the CONTENT_PROVIDER card; arguments are lower case, plus a providerType argument that selects the provider) and lists the provider types it serves in its contentProviderTypes configuration parameter. When no dedicated CONTENT_PROVIDER resource exists for a provider type, the BLI sends that provider type's BROWSE to a RENDERER whose contentProviderTypes contains it.",
+    "The BLI provides two built-in commands no driver needs to implement: SYNCHRONIZED_SOURCE_SELECTION (turns on renderer+source, selects the input, in one call) and SYNCHRONIZED_APPLICATION_LAUNCH (same, then launches an application). Both take SOURCE (the source resource address) and INPUT (the input address on this RENDERER). Source selection example: Main/global/RENDERER/TV/SYNCHRONIZED_SOURCE_SELECTION?SOURCE=Main/global/SOURCE/APPLE TV&amp;INPUT=hdmi1. Application start example (starts NETFLIX on a TV): Main/global/RENDERER/TV/SYNCHRONIZED_APPLICATION_LAUNCH?SOURCE=Main/global/SOURCE/APPLE TV&amp;INPUT=hdmi1&amp;APPLICATION=Netflix.",
+    "The BLI also maintains two built-in state variables automatically: SELECTED_SOURCE (address of the selected source) and SELECTED_SOURCE_INPUT (the input address on the resource that contains it).",
+    "Publishes a sources[] list: {name, hidden, input, localInput, source, volumeHandler, capabilities[], multiroomId?, multiroomTypes?, providerTypes?}. localInput is the input address on the RENDERER itself; input is the input address on the source's container (may differ from localInput when the source sits behind a MATRIX). multiroomId/multiroomTypes only present if the source handler implements MULTIROOM; providerTypes only if it implements CONTENT.",
+    "If APPLICATION is implemented, also publishes applications[]: {name, icon, hidden, address}.",
+    "If CUSTOM_COMMAND is implemented, also publishes customCommands[]: {command, hidden}.",
+    "If CHANNEL is implemented, also publishes favoriteChannels[]: {name, icon, hidden}.",
+    "The source spec also includes a multiroom walkthrough and three fully worked sample configurations (a plain TV; a set-top box on a TV's HDMI input; two set-top boxes behind an HDMI matrix), each with its HIP command sequence and a step-by-step test-configuration procedure (raw resource/input-connection editing via the BLI's REST and telnet interfaces). Those walkthroughs are illustrative rather than normative and are not reproduced here; consult repository history for the retired renderer.org if needed."
+   ]
+  },
+  {
+   "id": "SOURCE",
+   "name": "SOURCE",
+   "tagline": "sends content to a RENDERER (e.g. TV channels, or a set-top box over HDMI)",
+   "mandatoryCapabilities": [
+    "POWER"
+   ],
+   "optionalCapabilities": [
+    "NAVIGATION",
+    "CHANNEL",
+    "PLAYER",
+    "CONTENT",
+    "APPLICATION",
+    "CUSTOM_COMMAND",
+    "PLAYQUEUE",
+    "MULTIROOM"
+   ],
+   "notes": [
+    "Each source is either managed directly via the RENDERER (internal source) or has its own dedicated driver (external source)."
+   ]
+  },
+  {
+   "id": "MATRIX",
+   "name": "MATRIX",
+   "tagline": "an external source hub feeding a resource with the INPUT capability -- external source stacking",
+   "mandatoryCapabilities": [
+    "POWER",
+    "INPUT"
+   ],
+   "optionalCapabilities": [],
+   "notes": [
+    "Models a Nx1 matrix; an NxM matrix is implemented as M instances of a simple MATRIX. Configuration facilities allowing input definitions to be shared across multiple MATRIX resources are planned but not yet defined in the source spec."
+   ]
+  }
+ ],
+ "source": {
+  "from": "hagw-doc doc/spec/Resources (JSONC), merged by tools/export-marketplace.mjs",
+  "commit": "5e72b8f",
+  "committed": "2026-10-05",
+  "excludedUncommitted": [
+   "doc/spec/Resources/srt/camera.jsonc"
+  ],
+  "note": "Source citations live in JSONC comments and are stripped. \"@global\" references are resolved. Private addresses in examples are moved into the documentation range 192.0.2.0/24."
+ }
+}

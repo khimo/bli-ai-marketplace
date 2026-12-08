@@ -1,0 +1,59 @@
+BeoLiving Intelligence Custom Apps SDK: Proprietary Licence
+
+Copyright (c) 2026 Khimo. All rights reserved.
+
+"The SDK" is everything distributed with this file: the @khimo/bli-app
+packages, the bli-app plugin with its skills, scripts and templates, and their
+documentation. The SDK is licensed, not sold. It is not open source, and that
+it can be downloaded publicly grants no right beyond those below.
+
+1. What you may do
+
+   Khimo grants you a non-exclusive, non-transferable, revocable licence,
+   free of charge, to:
+
+   a. install and use the SDK to develop, test and maintain custom apps for
+      BeoLiving Intelligence ("Apps");
+   b. distribute the SDK's runtime code as a built-in part of an App, and keep
+      the SDK's package files in that App's own source repository so that it
+      can be built;
+   c. copy and modify, inside an App, the app templates and the kit's
+      component sources, which are provided for that purpose.
+
+2. What you may not do
+
+   Except as section 1 allows, or where the law gives you the right
+   regardless, you may not:
+
+   a. copy, publish, redistribute, sell, rent or sublicense the SDK, or any
+      part of it, on its own or as part of another development tool;
+   b. modify the SDK or make works derived from it;
+   c. reverse engineer, decompile or disassemble it;
+   d. use it to build software for anything other than BeoLiving
+      Intelligence;
+   e. remove or change its copyright or licence notices.
+
+3. Ownership
+
+   Khimo keeps all rights in the SDK. Your Apps are yours, apart from the
+   parts of the SDK they contain. No trademark licence is granted.
+
+4. Third-party software
+
+   Third-party packages the SDK depends on are under their own licences,
+   which this one does not change.
+
+5. Termination
+
+   This licence ends if you breach it. You must then stop using the SDK and
+   delete your copies. Apps already delivered to their users may go on being
+   used.
+
+6. No warranty, and liability
+
+   THE SDK IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+   NON-INFRINGEMENT. TO THE EXTENT THE LAW ALLOWS, KHIMO IS NOT LIABLE FOR ANY
+   CLAIM, DAMAGES OR OTHER LIABILITY ARISING FROM THE SDK OR ITS USE.
+
+For any other use, ask Khimo: support+bli-app-sdk@khimo.com

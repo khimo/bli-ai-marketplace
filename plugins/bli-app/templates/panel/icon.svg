@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <!-- The app's artwork: the glyph alone, transparent around it. `npm run icons`
+       puts it on a plate of pwa.background_color. Keep it inside the central
+       80% circle: Android crops the maskable icon to a circle. -->
+  <path d="M50 12 L90 46 L80 46 L80 86 L60 86 L60 62 L40 62 L40 86 L20 86 L20 46 L10 46 Z"
+        fill="#26a7a7" stroke="#26a7a7" stroke-width="4" stroke-linejoin="round"/>
+</svg>

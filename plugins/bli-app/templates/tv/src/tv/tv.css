@@ -1,0 +1,795 @@
+/*
+ * A panel seen from the sofa, three metres away, on LG webOS 5 (Chrome 68).
+ *
+ * Sized in vmin so it is the same on a 720p and a 4K panel: the TV browser's
+ * CSS viewport is not the panel's pixel count, and px sizes come out tiny.
+ *
+ * vmin, never vw boxes holding vh content: the app is installable on
+ * computers and phones too, and a card 34vw wide holding fields 7vh tall
+ * holds only on 16:9 (in a 1215×1190 window the fields stuck out past it).
+ * On 16:9 1vmin is 1vh and 1vw is 16/9 vmin, so the TV is unchanged.
+ * A box is capped at `max-width: 100%` of its grid area, which is inside
+ * the overscan margins (no min() before Chrome 79), a grid child
+ * `min-width: 0`, and text may wrap. /bli-app:verify checks every screen at
+ * six window sizes.
+ *
+ * Chrome 68 does NOT have — and test/tv.test.tsx refuses:
+ *   flexbox `gap` (84: use a grid, or margins)   :focus-visible (86: use :focus)
+ *   aspect-ratio (88)   clamp() min() max() (79)   inset (87)   :is() :where()
+ *   a <button> as a grid or flex container (83: lay out a span inside it)
+ * They parse in a desktop browser and look right there; on the TV they do
+ * nothing, silently.
+ */
+
+:root {
+  --bg: #111;
+  --fg: #f4f2e8;
+  --muted: rgba(244, 242, 232, 0.6);
+  --tile: #222;
+  --accent: #26a7a7;
+  --bad: #e46666;
+
+  --font: 'LG Smart UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --text-md: 2.6vmin;
+  --text-lg: 3.4vmin;
+  --text-xl: 4.4vmin;
+
+  /* TVs crop the edges ("overscan"): keep everything inside this margin. */
+  --safe-y: 5vmin;
+  --safe-x: 8.8889vmin;
+
+  --tile-w: 35.5556vmin;
+  --tile-h: 20vmin; /* 16:9 of the width — aspect-ratio is not available */
+  --radius: 1vmin;
+  --ring: 0.6vmin;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body, #root {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font);
+  font-size: var(--text-md);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.tv {
+  height: 100%;
+  padding: var(--safe-y) var(--safe-x);
+  overflow: hidden;
+}
+
+.tv--centred {
+  display: grid;
+  place-items: center;
+  font-size: var(--text-lg);
+  color: var(--muted);
+}
+
+.tv__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 4vmin;
+}
+
+.tv__header h1 { font-size: var(--text-xl); font-weight: 500; }
+.tv__warn { color: var(--bad); font-size: var(--text-lg); }
+.tv__muted { color: var(--muted); }
+
+.tv__shelf { margin-bottom: 5vmin; }
+
+/* The Effects setting, at the foot of the screen, left of the sign-out mark. */
+.tv__footer { display: flex; }
+.tv__effects { color: var(--muted); font-size: var(--text-md); }
+
+/* --- the frame before the house arrives: SessionScreens.tsx, TvSkeleton ---- */
+/* Blocks in a quiet tone that breathe on their opacity only; still at the
+ * low tier and under reduced motion. */
+.skeleton__block {
+  display: block;
+  height: 2.6vmin;
+  border-radius: var(--radius);
+  background: var(--tile);
+  animation: skeleton 1.6s ease-in-out infinite;
+}
+.skeleton__title { width: 30vmin; max-width: 100%; height: 4.4vmin; }
+.skeleton__heading { width: 16vmin; margin-bottom: 2vmin; }
+.skeleton__tile { height: var(--tile-h); }
+@keyframes skeleton {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}
+.tv__shelf h2 { font-size: var(--text-lg); font-weight: 400; color: var(--muted); margin-bottom: 2vmin; }
+
+/* One horizontal row of tiles; it scrolls as focus moves (scrollIntoView),
+ * and under a finger or a trackpad on a computer or a phone: a row that
+ * only clips leaves the tiles past the edge out of reach there. */
+.tv__row {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: var(--tile-w);
+  gap: 3.5556vmin;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  /* Room for the focus ring and the scale-up, which would be clipped. */
+  padding: 2vmin 1.7778vmin;
+  margin: -2vmin -1.7778vmin;
+}
+
+.tv__row::-webkit-scrollbar { display: none; }
+
+.tile {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: var(--tile-h);
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--tile);
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  overflow: hidden;
+  outline: none;
+  /* Only transform and the press's brief filter move. A colour changes at
+   * once, everywhere in this file: a colour transition repaints every frame
+   * it runs (measured: 2-3x the raster of an instant change, 150 ms about as
+   * costly as 600 ms). */
+  transition: transform 140ms ease-out, filter 140ms ease-out;
+}
+
+/*
+ * The only cursor a remote has: never subtle. Everything the remote can land
+ * on (see NAVIGABLE in focus.ts) shows it, not only [data-nav] tiles.
+ */
+[data-nav]:focus,
+button:focus,
+a[href]:focus,
+[tabindex]:focus {
+  box-shadow: 0 0 0 var(--ring) var(--accent);
+  transform: scale(1.06);
+  z-index: 1;
+}
+
+.tile--scene { padding: 2vmin 2.6667vmin; }
+.tile--small { width: auto; height: auto; padding: 1.5vmin 4.4444vmin; }
+
+.tile__name {
+  display: block;
+  /* The in-flight badge's corner (low tier, reduced motion) stays clear. */
+  padding-right: 2vmin;
+  font-size: var(--text-lg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tile__hint { display: block; margin-top: 1vmin; color: var(--muted); }
+
+/* The installer's Compact hint: half the height, the name only. */
+.tile--compact { height: calc(var(--tile-h) / 2); }
+
+.tile__picture,
+.viewer__picture {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.tile__empty {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  color: var(--muted);
+}
+
+.tile__label {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 1vmin 1.7778vmin;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.75));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.viewer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 10;
+  background: #000;
+}
+
+.viewer__picture { object-fit: contain; }
+
+.viewer__bar {
+  position: absolute;
+  left: var(--safe-x);
+  right: var(--safe-x);
+  bottom: var(--safe-y);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.viewer__name { flex: 1; font-size: var(--text-xl); text-shadow: 0 0 1vmin #000; }
+/* Flexbox gap is Chrome 84: margins between the bar's buttons. */
+.viewer__bar .tile--small { margin-left: 2.6667vmin; }
+
+/* --- Signing in, and the terms --------------------------------------------- */
+/*
+ * The first screen a viewer sees, so it carries the app's design: the same
+ * tokens as everything else, one accent, one centred column, and space.
+ * Restraint is the luxury here — no gradients, no glow, no second colour.
+ */
+
+.session {
+  display: grid;
+  /* One column exactly the width inside the margins: an auto column grows
+   * to the card, and the card's max-width: 100% would cap nothing. */
+  grid-template-columns: 100%;
+  place-items: center;
+  height: 100%;
+  padding: var(--safe-y) var(--safe-x);
+  background: var(--bg);
+}
+
+.session--over {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 20;
+  background: rgba(0, 0, 0, 0.82);
+}
+
+.session__card {
+  display: grid;
+  gap: 1.8vmin;
+  width: 60.4444vmin;
+  max-width: 100%; /* of the grid area: inside the overscan margins */
+  /* Every part of the sign-in card, Keep me signed in and the error line of
+   * a refused sign-in included, fits in the 90vmin between the overscan
+   * margins of a 16:9 screen: tv-verify lays the card out with its error
+   * showing and fails one that reaches into them (3.1.1's card did, by
+   * 1vmin). */
+  padding: 3.6vmin 5.6889vmin;
+  border: 1px solid rgba(244, 242, 232, 0.08);
+  border-radius: var(--radius);
+  background: #161616;
+}
+
+.session__card--wide { width: 106.6667vmin; }
+
+.session__eyebrow {
+  color: var(--accent);
+  font-size: 1.8vmin;
+  letter-spacing: 0.32em;
+  text-transform: uppercase;
+}
+
+.session__title {
+  margin-bottom: 0.4vmin;
+  font-size: var(--text-xl);
+  font-weight: 300;
+  letter-spacing: 0.01em;
+}
+
+.session__field { display: grid; gap: 1.1vmin; }
+
+.session__label {
+  color: var(--muted);
+  font-size: 1.8vmin;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+/* A grid child's minimum is its content's width unless told otherwise: in a
+ * narrow window a field or a long name would push out past the card. */
+.session__card > *,
+.session__field > *,
+.session__aside > * { min-width: 0; }
+
+.session__card { overflow-wrap: break-word; word-wrap: break-word; }
+
+/* Fields take the same ring as everything else, on a quiet frame. */
+.session__input {
+  width: 100%;
+  height: 6.6vmin;
+  padding: 0 2.1333vmin;
+  border: 1px solid rgba(244, 242, 232, 0.18);
+  border-radius: var(--radius);
+  background: #0d0d0d;
+  color: var(--fg);
+  font: inherit;
+  font-size: var(--text-lg);
+  outline: none;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.session__input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 var(--ring) rgba(38, 167, 167, 0.35);
+}
+
+.session__primary,
+.session__secondary {
+  height: 6.6vmin;
+  border-radius: var(--radius);
+  font: inherit;
+  font-size: var(--text-lg);
+  outline: none;
+  transition: transform 140ms ease-out, filter 140ms ease-out;
+}
+
+.session__primary {
+  margin-top: 0.4vmin;
+  border: 0;
+  background: var(--accent);
+  color: #071414;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+}
+
+.session__primary:disabled { background: #233; color: var(--muted); }
+
+.session__secondary {
+  border: 1px solid rgba(244, 242, 232, 0.18);
+  background: transparent;
+  color: var(--fg);
+}
+
+/* Buttons here scale less than a tile: they sit in a column, and a column
+ * that jumps reads as a mistake. */
+.session__primary:focus,
+.session__secondary:focus {
+  box-shadow: 0 0 0 var(--ring) var(--fg);
+  transform: scale(1.02);
+}
+
+.session__aside {
+  position: relative;
+  display: grid;
+  gap: 1.2vmin;
+  margin-top: 0.8vmin;
+  padding-top: 2.4vmin;
+}
+
+/* The rule above "No account yet?" is a line, not a frame: drawn on its own,
+ * so Request access, which holds focus first, can take the focus scale
+ * without overrunning a box that paints. */
+.session__aside::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  border-top: 1px solid rgba(244, 242, 232, 0.08);
+}
+
+.session__note { color: var(--muted); line-height: 1.5; }
+.session__error { color: var(--bad); line-height: 1.4; }
+
+.session__count {
+  font-size: 12vmin;
+  font-weight: 200;
+  line-height: 1;
+  color: var(--accent);
+}
+
+.session__terms {
+  max-height: 48vmin;
+  overflow-y: auto;
+  padding: 2vmin 2.4889vmin;
+  border: 1px solid rgba(244, 242, 232, 0.08);
+  border-radius: var(--radius);
+  font: inherit;
+  font-size: var(--text-md);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+  outline: none;
+}
+
+/* A block of text does not grow when it takes focus: only its frame lights. */
+.session__terms:focus { border-color: var(--accent); box-shadow: none; transform: none; }
+
+/* --- Keep me signed in: a switch on the sign-in card ------------------------ */
+/*
+ * On the quiet frame the fields use. The track turns the accent and the knob
+ * slides across when it is on. It is a <button>: focus scales it as little as
+ * the card's other buttons, and press feedback (last in the file) applies.
+ */
+
+.session__keep { display: grid; gap: 1.1vmin; }
+
+/* One short line, at the labels' size: the card must still fit a 16:9
+ * screen inside the overscan margins with Request access at its foot. */
+.session__keep-note {
+  color: var(--muted);
+  font-size: 1.8vmin;
+  line-height: 1.4;
+}
+
+.session__toggle {
+  width: 100%;
+  height: 6.6vmin;
+  padding: 0 2.1333vmin;
+  border: 1px solid rgba(244, 242, 232, 0.18);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: var(--text-lg);
+  text-align: left;
+  outline: none;
+  transition: transform 140ms ease-out, filter 140ms ease-out;
+}
+
+.session__toggle-inner { display: flex; align-items: center; }
+
+.session__toggle-mark {
+  position: relative;
+  flex: none;
+  width: 6vmin;
+  height: 3.2vmin;
+  margin-right: 2vmin; /* flexbox gap is Chrome 84 */
+  border-radius: 1.6vmin;
+  background: #333;
+}
+
+.session__toggle-mark::after {
+  content: '';
+  position: absolute;
+  top: 0.4vmin;
+  left: 0.4vmin;
+  width: 2.4vmin;
+  height: 2.4vmin;
+  border-radius: 50%;
+  background: var(--fg);
+  transition: transform 160ms ease-out;
+}
+
+/* The track's colour cross-fades beside the sliding knob: drawn once on a
+ * ::before, only its opacity moves. A transitioned background would be
+ * painted again every frame (measured: 12 controls, focus walking, 3 s, a
+ * 150 ms colour transition 94-127 ms of Chromium raster and 17-20 ms of
+ * Chrome 68 paint; the cross-fade 49-63 and 5-8; an instant change 34-56
+ * and 4-7). */
+.session__toggle-mark::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: inherit;
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity 160ms ease-out;
+}
+.session__toggle[aria-checked="true"] .session__toggle-mark::before { opacity: 1; }
+.session__toggle[aria-checked="true"] .session__toggle-mark::after { transform: translateX(2.8vmin); }
+
+@media (prefers-reduced-motion: reduce) {
+  .session__toggle-mark::before,
+  .session__toggle-mark::after { transition: none; }
+}
+
+.session__toggle:focus {
+  box-shadow: 0 0 0 var(--ring) var(--fg);
+  transform: scale(1.02);
+}
+
+/* --- Sign out: a mark in the corner ------------------------------------------ */
+/*
+ * Quiet until the remote lands on it, then it says what it does. The glyph is
+ * a door with the arrow leaving it (out, not in). It is
+ * a CSS mask (a data: URI is allowed by img-src), prefixed for Chrome 68,
+ * which only knows -webkit-mask.
+ */
+
+.signout {
+  position: fixed;
+  top: var(--safe-y);
+  right: var(--safe-x);
+  z-index: 5;
+  display: block;
+  height: 5.4vmin;
+  padding: 0 1.4vmin;
+  border: 1px solid rgba(244, 242, 232, 0.14);
+  border-radius: 2.7vmin;
+  background: rgba(17, 17, 17, 0.72);
+  color: var(--muted);
+  font: inherit;
+  font-size: 1.9vmin;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  outline: none;
+  transition: transform 140ms ease-out, filter 140ms ease-out;
+}
+
+/* The layout is on an inner span: before Chrome 83 a <button> cannot be a
+ * grid or flex container (test/tv.test.tsx refuses one). */
+.signout__inner {
+  display: grid;
+  grid-auto-flow: column;
+  align-items: center;
+  gap: 1.4222vmin;
+  height: 100%;
+}
+
+.signout__icon {
+  display: block;
+  width: 2.6vmin;
+  height: 2.6vmin;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h3'/%3E%3Cpath d='M15 7l5 5-5 5'/%3E%3Cpath d='M20 12H9'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h3'/%3E%3Cpath d='M15 7l5 5-5 5'/%3E%3Cpath d='M20 12H9'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+/* The label exists only while focused: the corner stays a mark otherwise. */
+.signout__label { display: none; }
+
+.signout:focus {
+  border-color: var(--accent);
+  color: var(--fg);
+  box-shadow: 0 0 0 var(--ring) var(--accent);
+  transform: none;
+}
+
+.signout:focus .signout__label { display: block; }
+
+/* --- What's new: the changelog, after an update and on demand ---------------- */
+/*
+ * Beside the title, as quiet as the sign-out mark until the remote lands on
+ * it. The dialog is a session card: the text scrolls inside its frame, and
+ * only the frame lights when it holds focus, as the terms do.
+ */
+
+.tv__whatsnew {
+  margin-left: 3vmin;
+  margin-right: auto; /* stays beside the title; the warning keeps the far end */
+  align-self: center;
+  height: 5.4vmin;
+  padding: 0 2vmin;
+  border: 1px solid rgba(244, 242, 232, 0.14);
+  border-radius: 2.7vmin;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 1.9vmin;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  outline: none;
+  transition: filter 140ms ease-out;
+}
+
+.tv__whatsnew:focus {
+  border-color: var(--accent);
+  color: var(--fg);
+  box-shadow: 0 0 0 var(--ring) var(--accent);
+  transform: none;
+}
+
+.whatsnew__text {
+  max-height: 48vmin;
+  overflow-y: auto;
+  padding: 2vmin 2.4889vmin;
+  border: 1px solid rgba(244, 242, 232, 0.08);
+  border-radius: var(--radius);
+  font-size: var(--text-md);
+  line-height: 1.6;
+  outline: none;
+}
+
+.whatsnew__text:focus { border-color: var(--accent); box-shadow: none; transform: none; }
+
+.whatsnew__entry + .whatsnew__entry { margin-top: 3vmin; }
+
+.whatsnew__entry h2 {
+  margin-bottom: 1vmin;
+  color: var(--accent);
+  font-size: 1.8vmin;
+  font-weight: 500;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+.whatsnew__entry ul { padding-left: 1.2em; list-style: disc; }
+.whatsnew__entry li + li,
+.whatsnew__entry p + p,
+.whatsnew__entry ul + p,
+.whatsnew__entry p + ul { margin-top: 0.8vmin; }
+
+/* --- Visual first: a command in flight --------------------------------------- */
+/*
+ * Drawn the frame OK is pressed, on the tile itself, and kept until the
+ * gateway answers: a soft glow of the accent inside the tile, slowly
+ * breathing. Never the outer accent ring: that is the remote's cursor, and
+ * belongs to :focus alone (a tile in flight that drew it would look
+ * focused). The tile that fired is usually the focused one, so it shows the
+ * ring and the glow inside it. Never a spinner, never a success toast: the
+ * settling is the confirmation.
+ *
+ * The glow is drawn once; only the ::after's OPACITY animates. Animating
+ * the box-shadow itself repainted every tile in flight on every frame
+ * (measured: about 2 s of raster per 3 s for 12 tiles in Chromium, none with
+ * the ::after). At the low tier and under reduced motion it becomes a
+ * still badge in the corner ("Rendering tiers", below).
+ * Chrome 68-safe.
+ */
+[data-intent],
+[data-intent]:focus {
+  position: relative;
+}
+[data-intent]::after {
+  content: '';
+  position: absolute;
+  top: 0; right: 0; bottom: 0; left: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 calc(var(--ring) * 6) rgba(38, 167, 167, 0.6);
+  pointer-events: none;
+  opacity: 0.4;
+  animation: intent 1.8s ease-in-out infinite;
+}
+@keyframes intent {
+  0%, 100% { opacity: 0.4; }
+  50% { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* The badge of "Rendering tiers", below: a glow held still costs more. */
+  [data-intent]::after {
+    top: 1.2vmin;
+    right: 1.2vmin;
+    bottom: auto;
+    left: auto;
+    width: 2.4vmin;
+    height: 2.4vmin;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: none;
+    animation: none;
+    opacity: 1;
+  }
+  /* The session's buttons scale by rules of their own, as specific as
+   * these and earlier in the file: named here so this wins. */
+  [data-nav]:focus,
+  button:focus,
+  a[href]:focus,
+  [tabindex]:focus,
+  .session__primary:focus,
+  .session__secondary:focus,
+  .session__toggle:focus { transform: none; }
+}
+
+/* --- Rendering tiers: the device profile's attributes on <html> ---------- */
+/*
+ * main.tsx calls applyDeviceProfile() before createRoot, and the Effects
+ * setting changes them (bli-app:ui, references/performance.md):
+ *
+ *   data-tier="low"        a TV whose measured frames were slow, or Effects:
+ *                          Reduced. No infinite motion; the in-flight glow
+ *                          a still badge (under reduced motion too). Transitions keep their length:
+ *                          shortened to 80 ms they cost Chrome 68 paint
+ *                          (measured: 4-5 ms -> 8-10 ms per 3 s of focus moves).
+ *                          Press feedback and the focus ring stay, cheaper
+ *                          (the press section, last, has its own rule).
+ *   data-motion="reduced"  less motion: opacity fades only, and focus moves
+ *                          nothing (the ring alone). On webOS 5
+ *                          (Chrome 68, no prefers-reduced-motion) this is the
+ *                          only switch there is, so every rule the media
+ *                          query above carries is here too.
+ */
+[data-tier="low"] .skeleton__block { animation: none; }
+/* At the low tier, and under reduced motion at any tier, the glow would be
+ * held still: it then loses its own layer and is rastered again at every
+ * focus move (measured: 446-499 ms of Chromium raster per 3 s, against
+ * 102-141 breathing). In its place a still badge in the corner, which never
+ * looks like the focus ring. Measured (12 tiles in flight, focus walking,
+ * 3 s, interleaved rounds) against an inset ring, a border and no cue at
+ * all: the cheapest in Chromium (raster 38-58 ms, inset ring 68-80, no
+ * cue 52-57), and in Chrome 68 no different from the others (paint 4-8 ms
+ * against 4-6, within the noise). Its own layer (will-change) gained
+ * nothing beyond the noise (Chromium 28-54, Chrome 68 3-6), so it has none. */
+[data-tier="low"] [data-intent]::after,
+[data-motion="reduced"] [data-intent]::after {
+  top: 1.2vmin;
+  right: 1.2vmin;
+  bottom: auto;
+  left: auto;
+  width: 2.4vmin;
+  height: 2.4vmin;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: none;
+  animation: none;
+  opacity: 1;
+}
+
+[data-motion="reduced"] .skeleton__block { animation: none; }
+[data-motion="reduced"] [data-nav]:focus,
+[data-motion="reduced"] button:focus,
+[data-motion="reduced"] a[href]:focus,
+[data-motion="reduced"] [tabindex]:focus,
+[data-motion="reduced"] .session__primary:focus,
+[data-motion="reduced"] .session__secondary:focus,
+[data-motion="reduced"] .session__toggle:focus { transform: none; }
+[data-motion="reduced"] .session__toggle-mark::before,
+[data-motion="reduced"] .session__toggle-mark::after { transition: none; }
+
+/* --- Over a camera: what the installer put "On camera view" ---------------- */
+/*
+ * A bubble per resource of the camera's room, over the top of the picture,
+ * operable where it is. Margins, not flexbox gap (Chrome 84).
+ */
+.viewer__bubbles {
+  position: absolute;
+  top: var(--safe-y);
+  left: var(--safe-x);
+  right: var(--safe-x);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+.viewer__bubbles .viewer__bubble { margin: 0 1.3333vmin 1.3333vmin 0; }
+/* A camera on the shelf: the bubbles of its zone above the still, as a
+ * sibling of the still's button. The cell stretches to the row and the still
+ * sits at its foot, so stills stay aligned whatever their strips hold. */
+.tv__camera {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+.viewer__bubbles--shelf {
+  position: static;
+  margin-bottom: 1.3333vmin;
+}
+/* A shade's bubble: its name over its moves, stacked. */
+.bubble__group .tile__name { text-shadow: 0 0 1vmin #000; }
+.bubble__group .tile--small { margin-top: 0.6667vmin; }
+/* FIXME: a strip long enough to reach the live view's Close bar is not yet
+ * kept off it. A scroll box would clip the focus ring and scale at its
+ * edges; size it from the bar's measured height, with the .tv__row padding
+ * treatment, when a house that needs it is at hand. */
+
+/* --- Press feedback: OK shows it was pressed ---------------------------------- */
+/*
+ * OK on the remote, or the Magic Remote's click, gives the control a brief,
+ * quiet give — src/press.ts sets .is-pressed on keydown Enter / pointerdown
+ * and clears it on release. Last in the file and as specific as the focus
+ * rules, so it wins over their scale while held. Never a bounce; with
+ * reduced motion, a shade instead of a movement.
+ */
+
+.is-pressed,
+.is-pressed:focus {
+  transform: scale(0.98);
+  filter: brightness(0.86);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .is-pressed,
+  .is-pressed:focus { transform: none; filter: brightness(0.8); }
+}
+[data-motion="reduced"] .is-pressed,
+[data-motion="reduced"] .is-pressed:focus { transform: none; filter: brightness(0.8); }
+

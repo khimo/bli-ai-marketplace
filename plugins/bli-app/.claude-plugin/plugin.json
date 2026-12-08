@@ -1,0 +1,19 @@
+{
+  "name": "bli-app",
+  "version": "6.1.0",
+  "description": "Build BeoLiving Intelligence Custom Apps (.blapp) on SolidJS 2.0 with Claude Code or Codex: the SDK, @khimo/bli-app, included, skills, workflows to create, run, check, update and port a custom app, and app templates.",
+  "author": {
+    "name": "Khimo",
+    "email": "support+bli-app-sdk@khimo.com"
+  },
+  "keywords": [
+    "bli",
+    "beoliving",
+    "custom-app",
+    "hip",
+    "solid",
+    "solidjs",
+    "blapp",
+    "panel"
+  ]
+}

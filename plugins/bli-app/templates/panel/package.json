@@ -1,0 +1,40 @@
+{
+  "name": "__APP_ID__",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": { "node": ">=22.12" },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run --config vitest.config.ts",
+    "icons": "node scripts/icons.mjs",
+    "bundle": "npm run build && bli-app-bundle"
+  },
+  "dependencies": {
+    "solid-js": "2.0.4",
+    "@solidjs/web": "2.0.4",
+    "@tanstack/virtual-core": "3.19.14",
+    "hls.js": "1.7.4",
+    "@khimo/bli-app": "__VENDORED__",
+    "@khimo/bli-app-kit": "__VENDORED__",
+    "@khimo/bli-app-engine": "__VENDORED__",
+    "@khimo/bli-app-core": "__VENDORED__"
+  },
+  "devDependencies": {
+    "@khimo/bli-app-bundle": "__VENDORED__",
+    "@solidjs/compiler": "2.0.3",
+    "@testing-library/dom": "10.4.1",
+    "@types/node": "^22.10.0",
+    "jsdom": "^25.0.1",
+    "playwright": "~1.63.0",
+    "typescript": "^5.7.0",
+    "vite": "5.4.21",
+    "vitest": "2.1.9"
+  },
+  "overrides": {
+    "@khimo/bli-app-core": "$@khimo/bli-app-core",
+    "@khimo/bli-app-engine": "$@khimo/bli-app-engine"
+  }
+}

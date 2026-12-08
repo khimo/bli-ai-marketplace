@@ -1,0 +1,545 @@
+/*
+ * The BLI panel token system, and the parts of a panel stylesheet that are the
+ * LANGUAGE rather than any one panel's components.
+ *
+ * Copy this into a new panel's `src/styles.css` and build components on top.
+ * Colours are B&O's: a warm off-white, a warm near-black, and one accent the
+ * user picks. `--accent*` is written at runtime by the settings layer; the
+ * values here are the fallback for the first paint.
+ *
+ * Three values that look arbitrary and are not:
+ *   --hit-min 44px   every interactive element, both axes. It is a wall panel.
+ *   --track and --thumb are SEPARATE tokens. Collapsing them means a change to
+ *                    the volume track silently restyles every scrollbar.
+ *   heartbeat 1.08   the pending pulse. Subtler than this and nobody sees it.
+ */
+
+:root {
+  color-scheme: dark;
+
+  --beowhite: #fcfaee;
+  --beoblack: #191817;
+
+  --bg: var(--beoblack);
+  --fg: var(--beowhite);
+  --muted: rgb(252 250 238 / 60%);
+  --faint: rgb(252 250 238 / 38%);
+
+  --tile-bg: #000;
+  --tile-border: #666;
+  --tile-border-strong: #8a8a88;
+  --surface: #201f1d;
+  --scrim: rgb(0 0 0 / 62%);
+  --artwork-veil: rgb(0 0 0 / 95%);
+  --artwork-veil-selected: rgb(0 0 0 / 85%);
+  --track: rgb(255 255 255 / 15%);
+  --thumb: rgb(255 255 255 / 20%);
+  --thumb-hover: rgb(255 255 255 / 30%);
+
+  --accent: #26a7a7;
+  --accent-surface: #253333;
+  --accent-contrast: #fff;
+  --accent-glow: rgb(38 167 167 / 50%);
+
+  --ok: #26a77e;
+  --warn: #e4a766;
+  --bad: #e46666;
+  --info: #6699e4;
+
+  --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu,
+    Cantarell, 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
+
+  --text-2xs: 11px;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-md: 15px;
+  --text-lg: 18px;
+  --text-xl: 22px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
+
+  --icon-sm: 16px;
+  --icon-md: 20px;
+  --icon-lg: 28px;
+
+  /* Every interactive element is at least this in both axes: this is a wall
+     panel before it is a web page. */
+  --hit-min: 44px;
+
+  --header-h: 56px;
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+
+  --bg: #f5f5f5;
+  --fg: #1a1a1a;
+  --muted: rgb(26 26 26 / 62%);
+  --faint: rgb(26 26 26 / 40%);
+
+  --tile-bg: #fff;
+  --tile-border: #d0d0d0;
+  --tile-border-strong: #b0b0b0;
+  --surface: #fff;
+  --scrim: rgb(0 0 0 / 32%);
+  --artwork-veil: rgb(255 255 255 / 95%);
+  --artwork-veil-selected: rgb(255 255 255 / 85%);
+  --track: rgb(0 0 0 / 15%);
+  --thumb: rgb(0 0 0 / 20%);
+  --thumb-hover: rgb(0 0 0 / 30%);
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  max-width: 100vw;
+  overflow-x: hidden;
+  /* A wall panel: a long press must not select the label under the thumb. */
+  user-select: none;
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  -ms-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+body {
+  font-family: var(--font);
+  font-size: var(--text-md);
+  background: var(--bg);
+  color: var(--fg);
+  -webkit-font-smoothing: antialiased;
+}
+
+#root {
+  min-height: 100vh;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--thumb);
+  border-radius: 2px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--thumb-hover);
+}
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--thumb) transparent;
+}
+
+/* ---- icons ------------------------------------------------------------ */
+/*
+ * An icon is a CSS mask, so it inherits `currentColor` and follows whatever
+ * colour the thing around it is in. An <img> would not, which is why the panel
+ * this replaces needed a `--icon-filter` per theme and a second one for icons
+ * on the accent colour.
+ *
+ * The :not() guard makes a missing icon paint nothing instead of a solid
+ * block, which reads as "broken icon" and sends you hunting through CSS.
+ */
+.icon {
+  display: inline-block;
+  flex: none;
+  width: var(--icon-md);
+  height: var(--icon-md);
+  background-color: currentcolor;
+  -webkit-mask-image: var(--icon);
+  mask-image: var(--icon);
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+}
+.icon:not([style*='--icon']) {
+  background-color: transparent;
+}
+.icon--sm {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+.icon--lg {
+  width: var(--icon-lg);
+  height: var(--icon-lg);
+}
+
+/* ---- shell ------------------------------------------------------------ */
+
+.shell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.shell__background {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background-size: cover;
+  background-position: center;
+  pointer-events: none;
+}
+
+.shell__veil {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background: var(--artwork-veil);
+  pointer-events: none;
+}
+
+.shell > header,
+.shell > .columns {
+  position: relative;
+  z-index: 1;
+}
+
+/* ---- header ----------------------------------------------------------- */
+
+.appbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: var(--header-h);
+  padding: var(--space-2) max(var(--space-4), env(safe-area-inset-right))
+    var(--space-2) max(var(--space-4), env(safe-area-inset-left));
+  padding-top: max(var(--space-2), env(safe-area-inset-top));
+  border-bottom: 1px solid var(--tile-border);
+  flex: none;
+}
+
+.appbar__group {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.appbar__title {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.appbar__title h1 {
+  font-size: var(--text-lg);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.appbar__subtitle {
+  font-size: var(--text-2xs);
+  color: var(--muted);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.iconbutton {
+  display: grid;
+  place-items: center;
+  width: var(--hit-min);
+  height: var(--hit-min);
+  border-radius: var(--radius-md);
+  color: var(--fg);
+  /* No colour transition: the hover tint changes at once. A colour
+   * transition repaints every frame it runs (performance.md). */
+}
+.iconbutton:hover {
+  background: var(--track);
+}
+.iconbutton:disabled {
+  color: var(--faint);
+  cursor: default;
+}
+.iconbutton:disabled:hover {
+  background: none;
+}
+.iconbutton--on {
+  color: var(--accent);
+}
+
+/* ---- provenance, drawn not written ------------------------------------ */
+/*
+ * Four statuses, and none of them is ever the word "UNKNOWN" on a tile. A
+ * command in flight breathes; a reading that went stale with the link dims.
+ */
+
+.is-pending {
+  animation: heartbeat 1.5s ease-in-out infinite;
+}
+
+.is-stale {
+  opacity: 0.5;
+}
+
+/* The accent border and its glow are drawn once on a ::after; only its
+ * opacity animates, which the compositor draws without repainting. */
+.pulse-border {
+  position: relative;
+}
+.pulse-border::after {
+  content: '';
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  bottom: -1px;
+  left: -1px;
+  border: 1px solid var(--accent);
+  border-radius: inherit;
+  box-shadow: 0 0 8px 2px var(--accent-glow);
+  pointer-events: none;
+  opacity: 0;
+  animation: pulse-border 1.2s ease-in-out infinite;
+}
+
+.playing {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 14px;
+  flex: none;
+}
+.playing span {
+  width: 3px;
+  height: 100%;
+  border-radius: 1px;
+  background: var(--accent);
+  transform-origin: bottom;
+}
+.playing span:nth-child(1) {
+  animation: bar-a 0.8s ease-in-out infinite;
+}
+.playing span:nth-child(2) {
+  animation: bar-b 0.8s ease-in-out infinite 0.1s;
+}
+.playing span:nth-child(3) {
+  animation: bar-c 0.8s ease-in-out infinite 0.2s;
+}
+
+.spinner {
+  width: 36px;
+  height: 36px;
+  border: 3px solid var(--track);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+}
+
+.centred {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  min-height: 100vh;
+  color: var(--muted);
+}
+
+@keyframes heartbeat {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.08);
+    opacity: 0.85;
+  }
+}
+
+@keyframes pulse-border {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes bar-a {
+  0%,
+  100% {
+    transform: scaleY(0.3);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+@keyframes bar-b {
+  0%,
+  100% {
+    transform: scaleY(0.5);
+  }
+  25% {
+    transform: scaleY(1);
+  }
+  75% {
+    transform: scaleY(0.4);
+  }
+}
+@keyframes bar-c {
+  0%,
+  100% {
+    transform: scaleY(0.7);
+  }
+  50% {
+    transform: scaleY(0.3);
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes scale-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes scale-out {
+  to {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+
+/* The artwork slides inside its frame, which stays still: from the image's
+ * bottom edge to its top, as background-position-y 100% -> 0 did, but on a
+ * transform the compositor draws alone (a background-position is painted
+ * again every frame). The image is a layer 12% taller than the frame,
+ * clipped by it; translateY(-10.714%) of 112% is the frame's 12%.
+ *   <div class="artwork-rise"><div class="artwork-rise__image"
+ *        style="background-image: url(...)"></div></div> */
+.artwork-rise {
+  position: relative;
+  overflow: hidden;
+}
+.artwork-rise__image {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 112%;
+  background-size: cover;
+  background-position: center top;
+  animation: artwork-up 600ms ease-out;
+}
+@keyframes artwork-up {
+  from {
+    transform: translateY(-10.714%);
+  }
+}
+
+@keyframes volume-breathe {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+
+/*
+ * One person's panel is another person's vestibular trigger, and a tile that
+ * breathes forever is the worst offender here.
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ---- rendering tiers: the device profile's attributes on <html> ------- */
+/*
+ * applyDeviceProfile() in the entry module writes them; the Effects setting
+ * changes them (references/performance.md, "The tier contract in CSS").
+ * Press feedback and the focus ring stay at every tier.
+ */
+
+[data-tier='low'] .is-pending,
+[data-tier='low'] .pulse-border::after,
+[data-tier='low'] .playing span,
+[data-tier='low'] .spinner {
+  animation: none;
+}
+/* Held still, a blurred glow is painted again whenever what is under it
+ * changes: at the low tier only the 1px border stays, a blur-free ring. */
+[data-tier='low'] .pulse-border::after {
+  opacity: 1;
+  box-shadow: none;
+}
+
+[data-motion='reduced'] .is-pending,
+[data-motion='reduced'] .playing span {
+  animation: none;
+}
+[data-motion='reduced'] .pulse-border::after {
+  animation: none;
+  opacity: 1;
+}

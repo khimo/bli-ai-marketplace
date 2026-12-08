@@ -1,0 +1,16 @@
+{
+  "id": "__APP_ID__",
+  "name": "__APP_NAME__",
+  "version": "0.1.0",
+  "description": "A BeoLiving Intelligence Custom App built with @khimo/bli-app.",
+  "author": "",
+  "help": "HELP.md",
+  "pwa": {
+    "short_name": "__APP_NAME__",
+    "theme_color": "#191817",
+    "background_color": "#191817",
+    "lang": "en"
+  },
+  "root": "dist",
+  "out": "dist-blapp/__APP_ID__-0.1.0.blapp"
+}

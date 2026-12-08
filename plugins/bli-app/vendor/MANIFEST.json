@@ -1,0 +1,50 @@
+{
+  "plugin": {
+    "name": "bli-app",
+    "version": "6.1.0"
+  },
+  "exportedAt": "2026-12-08",
+  "sdk": {
+    "commit": "74552bf",
+    "dirty": false
+  },
+  "spec": {
+    "commit": "5e72b8f",
+    "committed": "2026-10-05",
+    "excludedUncommitted": [
+      "doc/spec/Resources/srt/camera.jsonc"
+    ]
+  },
+  "packages": [
+    {
+      "name": "@khimo/bli-app-core",
+      "version": "2.5.1",
+      "file": "khimo-bli-app-core-2.5.1.tgz",
+      "sha256": "c903af2174f87b160647e77ca31246e226a4bde5d4d2d796981b958db2b0d0f4"
+    },
+    {
+      "name": "@khimo/bli-app-engine",
+      "version": "1.4.0",
+      "file": "khimo-bli-app-engine-1.4.0.tgz",
+      "sha256": "2d31b3fdeda4d119e0ecc7e48a2dca7e85d1da4130fee608193b794dc8200fa6"
+    },
+    {
+      "name": "@khimo/bli-app",
+      "version": "1.3.0",
+      "file": "khimo-bli-app-1.3.0.tgz",
+      "sha256": "4154a5cd04768c83050a5061daeb20278378154dfb464cffc957b5cd93502db0"
+    },
+    {
+      "name": "@khimo/bli-app-kit",
+      "version": "0.1.1",
+      "file": "khimo-bli-app-kit-0.1.1.tgz",
+      "sha256": "ec2ffdd2beaf75fbeea89b551a33da918cab70376f8104f3640b9069525ff686"
+    },
+    {
+      "name": "@khimo/bli-app-bundle",
+      "version": "0.6.1",
+      "file": "khimo-bli-app-bundle-0.6.1.tgz",
+      "sha256": "b60d4c96f78b1af936a564ddf99dfcbd5f33df1fb8b501f6a283ac5b17a05842"
+    }
+  ]
+}

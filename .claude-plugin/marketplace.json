@@ -1,0 +1,34 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "bli-ai-marketplace",
+  "owner": {
+    "name": "Khimo",
+    "email": "support+bli-app-sdk@khimo.com"
+  },
+  "metadata": {
+    "description": "Build BeoLiving Intelligence Custom Apps (.blapp) on @khimo/bli-app (SolidJS 2), with the SDK included.",
+    "version": "6.1.0"
+  },
+  "plugins": [
+    {
+      "name": "bli-app",
+      "source": "./plugins/bli-app",
+      "description": "Build BeoLiving Intelligence Custom Apps (.blapp) in SolidJS 2 with Claude Code or Codex: the SDK, @khimo/bli-app, included, skills, workflows to create, run, check, port and update a custom app, and app templates.",
+      "version": "6.1.0",
+      "category": "development",
+      "keywords": [
+        "bli",
+        "blgw",
+        "beoliving",
+        "custom-app",
+        "hip",
+        "websocket",
+        "solid",
+        "solidjs",
+        "blapp",
+        "panel",
+        "home-automation"
+      ]
+    }
+  ]
+}
